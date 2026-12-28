@@ -215,7 +215,7 @@ export async function createAdminMember(
       schoolId,
       fullName: input.fullName.trim().slice(0, 140),
       birthDate: input.birthDate.trim(),
-      portalEmail: input.portalEmail.trim().slice(0, 180),
+      portalEmail: (input.portalEmail.trim() || loginEmail).slice(0, 180),
       loginEmail: loginEmail.slice(0, 180),
       position: input.position.trim().slice(0, 100),
       addedByUid: currentUser.uid,

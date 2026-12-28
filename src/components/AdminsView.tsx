@@ -64,9 +64,7 @@ export function AdminsView({
   }, [schoolProfile.id, schoolProfile.name, schoolProfile.badge]);
   const [fullName, setFullName] = useState('');
   const [birthDate, setBirthDate] = useState('');
-  const [portalEmail, setPortalEmail] = useState('');
   const [loginEmail, setLoginEmail] = useState('');
-  const [sameEmail, setSameEmail] = useState(true);
   const [position, setPosition] = useState('');
   const [errors, setErrors] = useState<AdminFormErrors>({});
   const [submitting, setSubmitting] = useState(false);
@@ -75,12 +73,12 @@ export function AdminsView({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const resolvedLoginEmail = sameEmail ? portalEmail : loginEmail;
+    const normalizedLogin = loginEmail.trim().toLowerCase();
     const input: NewAdminInput = {
       fullName: fullName.trim(),
       birthDate: birthDate.trim(),
-      portalEmail: portalEmail.trim(),
-      loginEmail: resolvedLoginEmail.trim(),
+      portalEmail: normalizedLogin,
+      loginEmail: normalizedLogin,
       position: position.trim(),
     };
     const nextErrors = validateNewAdmin(input);
@@ -96,10 +94,8 @@ export function AdminsView({
       await onAddAdmin(input);
       setFullName('');
       setBirthDate('');
-      setPortalEmail('');
       setLoginEmail('');
       setPosition('');
-      setSameEmail(true);
     } catch {
       setSubmitError('Не удалось сохранить администратора. Проверьте данные и права доступа.');
     } finally {
@@ -292,44 +288,24 @@ export function AdminsView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="admin-portal-email" className="block text-[13px] font-medium text-[#141923] mb-1">
-                Почта с обр. портала *
+              <label htmlFor="admin-login-email" className="block text-[13px] font-medium text-[#141923] mb-1">
+                Почта (логин) для входа *
               </label>
               <input
-                id="admin-portal-email"
+                id="admin-login-email"
                 type="email"
-                value={portalEmail}
+                value={loginEmail}
                 onChange={(e) => {
-                  setPortalEmail(e.target.value);
-                  setErrors((p) => ({ ...p, portalEmail: undefined }));
+                  setLoginEmail(e.target.value);
+                  setErrors((p) => ({ ...p, loginEmail: undefined }));
                 }}
-                placeholder="name@edu.example.ru"
+                placeholder="name@example.ru"
                 className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-2 text-[14px] text-[#141923] placeholder:text-[#8A93A2] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
               />
-              {errors.portalEmail && <p className="mt-1 text-[12px] text-[#B91C1C]">{errors.portalEmail}</p>}
+              {errors.loginEmail && <p className="mt-1 text-[12px] text-[#B91C1C]">{errors.loginEmail}</p>}
             </div>
-
-            {!sameEmail && (
-              <div>
-                <label htmlFor="admin-login-email" className="block text-[13px] font-medium text-[#141923] mb-1">
-                  Почта (логин) для входа *
-                </label>
-                <input
-                  id="admin-login-email"
-                  type="email"
-                  value={loginEmail}
-                  onChange={(e) => {
-                    setLoginEmail(e.target.value);
-                    setErrors((p) => ({ ...p, loginEmail: undefined }));
-                  }}
-                  placeholder="name@example.ru"
-                  className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-2 text-[14px] text-[#141923] placeholder:text-[#8A93A2] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
-                />
-                {errors.loginEmail && <p className="mt-1 text-[12px] text-[#B91C1C]">{errors.loginEmail}</p>}
-              </div>
-            )}
 
             <div>
               <label htmlFor="admin-position" className="block text-[13px] font-medium text-[#141923] mb-1">
@@ -355,16 +331,6 @@ export function AdminsView({
               {errors.position && <p className="mt-1 text-[12px] text-[#B91C1C]">{errors.position}</p>}
             </div>
           </div>
-
-          <label className="inline-flex items-center gap-2 text-[13px] text-[#3D4655] cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={sameEmail}
-              onChange={(e) => setSameEmail(e.target.checked)}
-              className="h-4 w-4 rounded border-[#D8DCE5] text-[#1D4ED8] focus:ring-[#1D4ED8]"
-            />
-            Почта для входа совпадает с почтой образовательного портала
-          </label>
 
           {submitError && (
             <p role="alert" className="text-[13px] font-medium text-[#B91C1C]">
@@ -414,7 +380,6 @@ export function AdminsView({
                   <th className="py-3 pl-5 pr-3">ФИО</th>
                   <th className="py-3 px-3">Должность</th>
                   <th className="py-3 px-3">Дата рождения</th>
-                  <th className="py-3 px-3">Почта обр. портала</th>
                   <th className="py-3 px-3">Почта для входа</th>
                   <th className="py-3 px-3">Добавлен(а)</th>
                   <th className="py-3 pl-3 pr-5 text-right">Доступ</th>
@@ -437,9 +402,6 @@ export function AdminsView({
                       <td className="py-3 px-3 text-[#3D4655] whitespace-nowrap">{admin.position}</td>
                       <td className="py-3 px-3 font-mono text-[12px] text-[#5B6472] tabular-nums whitespace-nowrap">
                         {formatBirthDate(admin.birthDate)}
-                      </td>
-                      <td className="py-3 px-3 text-[#3D4655] whitespace-nowrap">
-                        {admin.portalEmail}
                       </td>
                       <td className="py-3 px-3 font-mono text-[12px] text-[#5B6472] whitespace-nowrap">
                         {admin.loginEmail}

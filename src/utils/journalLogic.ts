@@ -107,9 +107,6 @@ export function validateNewAdmin(input: NewAdminInput): AdminFormErrors {
   if (!isValidBirthDate(input.birthDate)) {
     errors.birthDate = 'Укажите корректную дату рождения';
   }
-  if (!isValidEmail(input.portalEmail)) {
-    errors.portalEmail = 'Укажите почту с образовательного портала';
-  }
   if (!isValidEmail(input.loginEmail)) {
     errors.loginEmail = 'Укажите почту (логин) для входа';
   }

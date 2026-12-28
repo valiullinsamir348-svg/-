@@ -126,25 +126,25 @@ test('validateNewRequest enforces ФИО, дата рождения, почта 
   assert.equal(errors.subject, undefined);
 });
 
-test('validateNewAdmin enforces all required admin access fields', () => {
+test('validateNewAdmin enforces required admin access fields without requiring portalEmail', () => {
   const invalid = validateNewAdmin({
     fullName: '',
     birthDate: '',
-    portalEmail: 'bad',
+    portalEmail: '',
     loginEmail: 'bad',
     position: '',
   });
   assert.ok(invalid.fullName);
   assert.ok(invalid.birthDate);
-  assert.ok(invalid.portalEmail);
+  assert.equal(invalid.portalEmail, undefined);
   assert.ok(invalid.loginEmail);
   assert.ok(invalid.position);
 
   const valid = validateNewAdmin({
     fullName: 'Админ Тест',
     birthDate: '1991-01-15',
-    portalEmail: 'admin@edu.example.test',
-    loginEmail: 'admin@gmail.com',
+    portalEmail: '',
+    loginEmail: 'admin@example.test',
     position: 'Завуч',
   });
   assert.equal(Object.keys(valid).length, 0);

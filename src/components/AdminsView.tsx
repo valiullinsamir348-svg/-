@@ -87,6 +87,11 @@ export function AdminsView({
       return;
     }
 
+    if (admins.some((a) => a.loginEmail.trim().toLowerCase() === normalizedLogin)) {
+      setErrors({ loginEmail: `Эта почта уже добавлена в «${schoolProfile.name}».` });
+      return;
+    }
+
     setErrors({});
     setSubmitError('');
     setSubmitting(true);
@@ -247,7 +252,7 @@ export function AdminsView({
           Выдать доступ администратору ({schoolProfile.name})
         </h2>
         <p className="mt-1 text-[13px] text-[#5B6472]">
-          Добавьте реальных сотрудников, которые будут выдавать журналы именно в «{schoolProfile.name}». Как только они войдут через указанную почту (логин), им откроется панель администрации этой школы.
+          Добавьте реальных сотрудников, которые будут выдавать журналы в «{schoolProfile.name}». Если завуч или администратор работает сразу в обеих школах, добавьте его с той же почтой в каждой школе — он сможет переключаться между обеими админками.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
@@ -357,7 +362,7 @@ export function AdminsView({
             Администрация «{schoolProfile.name}»
           </h2>
           <p className="mt-0.5 text-[13px] text-[#5B6472]">
-            Директор ({DIRECTOR_EMAIL}) всегда имеет доступ к обеим школам, остальные сотрудники — только к своей.
+            Директор ({DIRECTOR_EMAIL}) всегда имеет доступ к обеим школам. Сотрудника можно добавить с одной почтой сразу в обе школы.
           </p>
         </div>
 

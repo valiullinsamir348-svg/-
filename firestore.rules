@@ -45,6 +45,10 @@ service cloud.firestore {
       return email.lower().replace('[@]', '_at_').replace('[.]', '_dot_').replace('[+]', '_plus_');
     }
 
+    function schoolAdminKey(schoolId, email) {
+      return schoolId + '__' + emailKey(email);
+    }
+
     function isBootstrappedDirector() {
       return isVerifiedUser() && request.auth.token.email.lower() == 'valiullinsamir348@gmail.com';
     }
@@ -53,8 +57,16 @@ service cloud.firestore {
       return isBootstrappedDirector() || (
         isVerifiedUser()
         && isValidSchoolId(schoolId)
-        && exists(/databases/$(database)/documents/admins/$(emailKey(request.auth.token.email)))
-        && docSchoolId(get(/databases/$(database)/documents/admins/$(emailKey(request.auth.token.email))).data) == schoolId
+        && (
+          (
+            exists(/databases/$(database)/documents/admins/$(schoolAdminKey(schoolId, request.auth.token.email)))
+            && docSchoolId(get(/databases/$(database)/documents/admins/$(schoolAdminKey(schoolId, request.auth.token.email))).data) == schoolId
+          )
+          || (
+            exists(/databases/$(database)/documents/admins/$(emailKey(request.auth.token.email)))
+            && docSchoolId(get(/databases/$(database)/documents/admins/$(emailKey(request.auth.token.email))).data) == schoolId
+          )
+        )
       );
     }
 
@@ -178,6 +190,8 @@ service cloud.firestore {
     match /admins/{adminKey} {
       allow get: if isVerifiedUser() && isValidId(adminKey) && (
         adminKey == emailKey(request.auth.token.email)
+        || adminKey == schoolAdminKey('sosh19', request.auth.token.email)
+        || adminKey == schoolAdminKey('school2', request.auth.token.email)
         || isAdminForSchool(docSchoolId(existing()))
       );
 
@@ -188,7 +202,7 @@ service cloud.firestore {
         && isValidAdminMember(incoming())
         && ('schoolId' in incoming())
         && isAdminForSchool(incoming().schoolId)
-        && adminKey == emailKey(incoming().loginEmail)
+        && adminKey == schoolAdminKey(incoming().schoolId, incoming().loginEmail)
         && incoming().addedByUid == request.auth.uid
         && incoming().addedByEmail.lower() == request.auth.token.email.lower()
         && incoming().createdAt == request.time

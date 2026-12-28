@@ -70,6 +70,10 @@ export function emailToDocKey(email: string): string {
     .replace(/\+/g, '_plus_');
 }
 
+export function schoolAdminDocKey(schoolId: string, email: string): string {
+  return `${schoolId}__${emailToDocKey(email)}`;
+}
+
 export async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));

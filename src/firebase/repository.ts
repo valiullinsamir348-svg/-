@@ -20,6 +20,7 @@ import {
   emailToDocKey,
   handleFirestoreError,
   OperationType,
+  schoolAdminDocKey,
 } from './client';
 import type {
   AdminMember,
@@ -163,15 +164,25 @@ export async function checkIsAdminUser(user: User, schoolId: SchoolId): Promise<
   if (!email || !user.emailVerified) return false;
   if (isDirectorEmail(email)) return true;
 
-  const key = emailToDocKey(email);
-  const path = `admins/${key}`;
+  const scopedKey = schoolAdminDocKey(schoolId, email);
+  const legacyKey = emailToDocKey(email);
   try {
-    const snap = await getDoc(doc(db, 'admins', key));
-    if (!snap.exists()) return false;
-    const assignedSchool = normalizeSchoolId((snap.data() as Record<string, unknown>).schoolId);
+    const scopedSnap = await getDoc(doc(db, 'admins', scopedKey));
+    if (scopedSnap.exists()) {
+      const assignedSchool = normalizeSchoolId(
+        (scopedSnap.data() as Record<string, unknown>).schoolId,
+      );
+      return assignedSchool === schoolId;
+    }
+
+    const legacySnap = await getDoc(doc(db, 'admins', legacyKey));
+    if (!legacySnap.exists()) return false;
+    const assignedSchool = normalizeSchoolId(
+      (legacySnap.data() as Record<string, unknown>).schoolId,
+    );
     return assignedSchool === schoolId;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    handleFirestoreError(error, OperationType.GET, `admins/${scopedKey}`);
   }
 }
 
@@ -208,7 +219,10 @@ export async function createAdminMember(
   currentUser: User,
 ): Promise<string> {
   const loginEmail = input.loginEmail.trim().toLowerCase();
-  const key = emailToDocKey(loginEmail);
+  const key = schoolAdminDocKey(schoolId, loginEmail);
+  if (key.length > 128) {
+    throw new Error('Слишком длинный адрес почты для ключа администратора');
+  }
   const path = `admins/${key}`;
   try {
     await setDoc(doc(db, 'admins', key), {

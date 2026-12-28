@@ -63,7 +63,7 @@
           "type": "string",
           "format": "email",
           "maxLength": 180,
-          "description": "Normalized lowercase Google sign-in email matching document key."
+          "description": "Normalized lowercase sign-in email used with schoolId in the document key ({schoolId}__{encodedEmail})."
         },
         "position": {
           "type": "string",
@@ -301,7 +301,7 @@
     },
     "/admins/{adminKey}": {
       "schema": { "$ref": "#/entities/AdminMember" },
-      "description": "Authorized administrators keyed by encoded lowercase Google sign-in email."
+      "description": "Authorized administrators keyed by {schoolId}__{encodedEmail} (legacy {encodedEmail} docs still supported)."
     },
     "/requests/{requestId}": {
       "schema": { "$ref": "#/entities/JournalRequest" },

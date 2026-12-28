@@ -63,7 +63,10 @@ export default function App() {
   );
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [role, setRole] = useState<UserRole>('teacher');
+  const [roleState, setRoleState] = useState<{ schoolId: SchoolId | null; role: UserRole }>({
+    schoolId: null,
+    role: 'teacher',
+  });
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authNotice, setAuthNotice] = useState('');
@@ -115,7 +118,7 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       if (!currentUser) {
-        setRole('teacher');
+        setRoleState({ schoolId: null, role: 'teacher' });
         setRequests([]);
         setAdmins([]);
         setRequestsLoading(false);
@@ -146,7 +149,7 @@ export default function App() {
     void checkIsAdminUser(user, activeSchoolId)
       .then((isAdminUser) => {
         if (cancelled) return;
-        setRole(isAdminUser ? 'admin' : 'teacher');
+        setRoleState({ schoolId: activeSchoolId, role: isAdminUser ? 'admin' : 'teacher' });
         setActiveSection((prev) => {
           if (isAdminUser && prev === 'my_requests') return 'queue';
           if (!isAdminUser && prev !== 'my_requests') return 'my_requests';
@@ -155,7 +158,7 @@ export default function App() {
       })
       .catch(() => {
         if (cancelled) return;
-        setRole('teacher');
+        setRoleState({ schoolId: activeSchoolId, role: 'teacher' });
         setActiveSection('my_requests');
       });
     return () => {
@@ -163,10 +166,16 @@ export default function App() {
     };
   }, [authReady, user, activeSchoolId]);
 
+  const roleReady = isDirector || roleState.schoolId === activeSchoolId;
+  const role: UserRole = isDirector
+    ? 'admin'
+    : roleState.schoolId === activeSchoolId
+      ? roleState.role
+      : 'teacher';
   const isAdmin = role === 'admin';
 
   useEffect(() => {
-    if (!authReady || !uid) return;
+    if (!authReady || !uid || !roleReady) return;
     setRequestsLoading(true);
     setDataError('');
     const unsub = subscribeRequests(
@@ -184,10 +193,10 @@ export default function App() {
       },
     );
     return unsub;
-  }, [authReady, uid, activeSchoolId, isAdmin, isDirector]);
+  }, [authReady, uid, activeSchoolId, roleReady, isAdmin, isDirector]);
 
   useEffect(() => {
-    if (!authReady || !uid || !isAdmin) {
+    if (!authReady || !uid || !roleReady || !isAdmin) {
       setAdmins([]);
       setAdminsLoading(false);
       return;
@@ -205,7 +214,7 @@ export default function App() {
       },
     );
     return unsub;
-  }, [authReady, uid, activeSchoolId, isAdmin, isDirector]);
+  }, [authReady, uid, activeSchoolId, roleReady, isAdmin, isDirector]);
 
   const showToast = (message: string) => {
     setToast(message);
@@ -308,7 +317,7 @@ export default function App() {
       await auth.currentUser.getIdToken(true);
       const refreshed = auth.currentUser;
       const isAdminUser = await checkIsAdminUser(refreshed, activeSchoolId);
-      setRole(isAdminUser ? 'admin' : 'teacher');
+      setRoleState({ schoolId: activeSchoolId, role: isAdminUser ? 'admin' : 'teacher' });
       if (isAdminUser) setActiveSection('queue');
       showToast(
         refreshed.emailVerified

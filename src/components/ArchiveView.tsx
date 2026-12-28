@@ -11,11 +11,12 @@ import {
 import { StatusText } from './StatusText';
 
 interface ArchiveViewProps {
+  schoolSlug: string;
   requests: JournalRequest[];
   onOpenRequest: (request: JournalRequest) => void;
 }
 
-export function ArchiveView({ requests, onOpenRequest }: ArchiveViewProps) {
+export function ArchiveView({ schoolSlug, requests, onOpenRequest }: ArchiveViewProps) {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'all_closed' | 'issued' | 'rejected'>('all_closed');
 
@@ -43,7 +44,7 @@ export function ArchiveView({ requests, onOpenRequest }: ArchiveViewProps) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'chou-sosh-19-journals-archive.csv';
+    link.download = `${schoolSlug}-journals-archive.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();

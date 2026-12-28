@@ -20,6 +20,7 @@ import type { JournalRequest } from '../types/journal';
 const TEST_REQUESTS: JournalRequest[] = [
   {
     id: 'req-1',
+    schoolId: 'sosh19',
     displayCode: 'Ж-0101-1001',
     ownerUid: 'u1',
     ownerEmail: 'user1@example.test',
@@ -46,6 +47,7 @@ const TEST_REQUESTS: JournalRequest[] = [
   },
   {
     id: 'req-2',
+    schoolId: 'sosh19',
     displayCode: 'Ж-0101-1002',
     ownerUid: 'u2',
     ownerEmail: 'user2@example.test',
@@ -72,6 +74,7 @@ const TEST_REQUESTS: JournalRequest[] = [
   },
   {
     id: 'req-3',
+    schoolId: 'school2',
     displayCode: 'Ж-0101-1003',
     ownerUid: 'u2',
     ownerEmail: 'user2@example.test',

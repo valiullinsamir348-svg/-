@@ -5,7 +5,6 @@ import {
   getDoc,
   limit,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -31,6 +30,12 @@ import type {
   RequestStatus,
 } from '../types/journal';
 import { generateDisplayCode, generateDocId } from '../utils/journalLogic';
+import {
+  DEFAULT_SCHOOLS,
+  normalizeSchoolId,
+  type SchoolId,
+  type SchoolProfile,
+} from '../utils/schools';
 
 function toIsoString(value: unknown): string {
   if (value instanceof Timestamp) {
@@ -45,6 +50,7 @@ function toIsoString(value: unknown): string {
 function mapAdminDoc(id: string, data: Record<string, unknown>): AdminMember {
   return {
     id,
+    schoolId: normalizeSchoolId(data.schoolId),
     fullName: String(data.fullName ?? ''),
     birthDate: String(data.birthDate ?? ''),
     portalEmail: String(data.portalEmail ?? ''),
@@ -60,6 +66,7 @@ function mapAdminDoc(id: string, data: Record<string, unknown>): AdminMember {
 function mapRequestDoc(id: string, data: Record<string, unknown>): JournalRequest {
   return {
     id,
+    schoolId: normalizeSchoolId(data.schoolId),
     displayCode: String(data.displayCode ?? id),
     ownerUid: String(data.ownerUid ?? ''),
     ownerEmail: String(data.ownerEmail ?? ''),
@@ -86,31 +93,107 @@ function mapRequestDoc(id: string, data: Record<string, unknown>): JournalReques
   };
 }
 
-export async function checkIsAdminUser(user: User): Promise<boolean> {
+export function isDirectorEmail(email: string | null | undefined): boolean {
+  return (email ?? '').trim().toLowerCase() === DIRECTOR_EMAIL.toLowerCase();
+}
+
+export function subscribeSchoolProfiles(
+  onData: (profiles: Record<SchoolId, SchoolProfile>) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const path = 'schools';
+  const q = query(collection(db, path), limit(10));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const next: Record<SchoolId, SchoolProfile> = {
+        sosh19: { ...DEFAULT_SCHOOLS.sosh19 },
+        school2: { ...DEFAULT_SCHOOLS.school2 },
+      };
+      for (const snap of snapshot.docs) {
+        if (snap.id !== 'sosh19' && snap.id !== 'school2') continue;
+        const data = snap.data() as Record<string, unknown>;
+        const rawName = typeof data.name === 'string' ? data.name.trim() : '';
+        const rawBadge = typeof data.badge === 'string' ? data.badge.trim() : '';
+        const name =
+          rawName && !(snap.id === 'school2' && rawName === 'Вторая школа')
+            ? rawName
+            : next[snap.id].name;
+        const badge =
+          rawBadge && !(snap.id === 'school2' && rawBadge === '2')
+            ? rawBadge
+            : next[snap.id].badge;
+        next[snap.id] = {
+          id: snap.id,
+          name: name.slice(0, 80),
+          badge: badge.slice(0, 3),
+          updatedAt: data.updatedAt ? toIsoString(data.updatedAt) : undefined,
+        };
+      }
+      onData(next);
+    },
+    (error) => {
+      if (onError) onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export async function saveSchoolProfile(
+  schoolId: SchoolId,
+  name: string,
+  badge: string,
+  currentUser: User,
+): Promise<void> {
+  const path = `schools/${schoolId}`;
+  try {
+    await setDoc(doc(db, 'schools', schoolId), {
+      name: name.trim().slice(0, 80),
+      badge: badge.trim().slice(0, 3),
+      updatedByUid: currentUser.uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function checkIsAdminUser(user: User, schoolId: SchoolId): Promise<boolean> {
   const email = user.email?.trim().toLowerCase() ?? '';
   if (!email || !user.emailVerified) return false;
-  if (email === DIRECTOR_EMAIL.toLowerCase()) return true;
+  if (isDirectorEmail(email)) return true;
 
   const key = emailToDocKey(email);
   const path = `admins/${key}`;
   try {
     const snap = await getDoc(doc(db, 'admins', key));
-    return snap.exists();
+    if (!snap.exists()) return false;
+    const assignedSchool = normalizeSchoolId((snap.data() as Record<string, unknown>).schoolId);
+    return assignedSchool === schoolId;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
 export function subscribeAdmins(
+  schoolId: SchoolId,
+  isDirector: boolean,
   onData: (admins: AdminMember[]) => void,
   onError: (err: unknown) => void,
 ): Unsubscribe {
   const path = 'admins';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(100));
+  const q = isDirector
+    ? query(collection(db, path), limit(100))
+    : query(collection(db, path), where('schoolId', '==', schoolId), limit(100));
+
   return onSnapshot(
     q,
     (snapshot) => {
-      onData(snapshot.docs.map((d) => mapAdminDoc(d.id, d.data() as Record<string, unknown>)));
+      const items = snapshot.docs
+        .map((d) => mapAdminDoc(d.id, d.data() as Record<string, unknown>))
+        .filter((a) => a.schoolId === schoolId);
+      items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      onData(items);
     },
     (error) => {
       onError(error);
@@ -119,12 +202,17 @@ export function subscribeAdmins(
   );
 }
 
-export async function createAdminMember(input: NewAdminInput, currentUser: User): Promise<string> {
+export async function createAdminMember(
+  input: NewAdminInput,
+  schoolId: SchoolId,
+  currentUser: User,
+): Promise<string> {
   const loginEmail = input.loginEmail.trim().toLowerCase();
   const key = emailToDocKey(loginEmail);
   const path = `admins/${key}`;
   try {
     await setDoc(doc(db, 'admins', key), {
+      schoolId,
       fullName: input.fullName.trim().slice(0, 140),
       birthDate: input.birthDate.trim(),
       portalEmail: input.portalEmail.trim().slice(0, 180),
@@ -152,21 +240,25 @@ export async function removeAdminMember(adminId: string): Promise<void> {
 
 export function subscribeRequests(
   uid: string,
+  schoolId: SchoolId,
   isAdmin: boolean,
+  isDirector: boolean,
   onData: (items: JournalRequest[]) => void,
   onError: (err: unknown) => void,
 ): Unsubscribe {
   const path = 'requests';
-  const q = isAdmin
-    ? query(collection(db, path), orderBy('createdAt', 'desc'), limit(200))
-    : query(collection(db, path), where('ownerUid', '==', uid), limit(100));
+  const q = isDirector
+    ? query(collection(db, path), limit(250))
+    : isAdmin
+      ? query(collection(db, path), where('schoolId', '==', schoolId), limit(200))
+      : query(collection(db, path), where('ownerUid', '==', uid), limit(100));
 
   return onSnapshot(
     q,
     (snapshot) => {
-      const items = snapshot.docs.map((d) =>
-        mapRequestDoc(d.id, d.data() as Record<string, unknown>),
-      );
+      const items = snapshot.docs
+        .map((d) => mapRequestDoc(d.id, d.data() as Record<string, unknown>))
+        .filter((r) => r.schoolId === schoolId);
       items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       onData(items);
     },
@@ -179,6 +271,7 @@ export function subscribeRequests(
 
 export async function createJournalRequest(
   input: NewRequestInput,
+  schoolId: SchoolId,
   currentUser: User,
 ): Promise<{ id: string; displayCode: string }> {
   const reqId = generateDocId('req');
@@ -192,6 +285,7 @@ export async function createJournalRequest(
     const historyRef = doc(db, 'requests', reqId, 'history', historyId);
 
     batch.set(reqRef, {
+      schoolId,
       displayCode,
       ownerUid: currentUser.uid,
       ownerEmail: (currentUser.email ?? '').toLowerCase(),
@@ -287,22 +381,22 @@ export function subscribeRequestHistory(
   onError?: (err: unknown) => void,
 ): Unsubscribe {
   const path = `requests/${requestId}/history`;
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(50));
+  const q = query(collection(db, path), limit(50));
   return onSnapshot(
     q,
     (snapshot) => {
-      onData(
-        snapshot.docs.map((d) => {
-          const data = d.data() as Record<string, unknown>;
-          return {
-            id: d.id,
-            authorUid: String(data.authorUid ?? ''),
-            authorName: String(data.authorName ?? ''),
-            text: String(data.text ?? ''),
-            createdAt: toIsoString(data.createdAt),
-          };
-        }),
-      );
+      const entries = snapshot.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: d.id,
+          authorUid: String(data.authorUid ?? ''),
+          authorName: String(data.authorName ?? ''),
+          text: String(data.text ?? ''),
+          createdAt: toIsoString(data.createdAt),
+        };
+      });
+      entries.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      onData(entries);
     },
     (error) => {
       if (onError) onError(error);

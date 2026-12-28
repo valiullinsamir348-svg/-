@@ -17,6 +17,7 @@ import { QueueView } from './components/QueueView';
 import { RequestDrawer } from './components/RequestDrawer';
 import { RequestForm } from './components/RequestForm';
 import { RequestModal } from './components/RequestModal';
+import { SchoolSwitcher } from './components/SchoolSwitcher';
 import { Sidebar } from './components/Sidebar';
 import { auth } from './firebase/client';
 import {
@@ -24,9 +25,12 @@ import {
   createAdminMember,
   createJournalRequest,
   deleteJournalRequest,
+  isDirectorEmail,
   removeAdminMember,
+  saveSchoolProfile,
   subscribeAdmins,
   subscribeRequests,
+  subscribeSchoolProfiles,
   updateJournalRequest,
 } from './firebase/repository';
 import type {
@@ -40,10 +44,23 @@ import type {
   ViewSection,
 } from './types/journal';
 import { computeStats, filterAndSortRequests } from './utils/journalLogic';
+import {
+  loadActiveSchoolId,
+  loadCachedSchoolProfiles,
+  saveActiveSchoolId,
+  saveCachedSchoolProfiles,
+  schoolSlug,
+  type SchoolId,
+  type SchoolProfile,
+} from './utils/schools';
 import { applyTheme, loadTheme, type ThemeId } from './utils/theme';
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeId>(() => loadTheme());
+  const [activeSchoolId, setActiveSchoolId] = useState<SchoolId>(() => loadActiveSchoolId());
+  const [schools, setSchools] = useState<Record<SchoolId, SchoolProfile>>(() =>
+    loadCachedSchoolProfiles(),
+  );
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [role, setRole] = useState<UserRole>('teacher');
@@ -72,9 +89,27 @@ export default function App() {
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  const activeSchool = schools[activeSchoolId];
+  const isDirector = Boolean(user?.emailVerified && isDirectorEmail(user.email));
+
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
+
+  useEffect(() => {
+    saveActiveSchoolId(activeSchoolId);
+    document.title = `${activeSchool.name} — Портал выдачи журналов`;
+    try {
+      const url = new URL(window.location.href);
+      const code = activeSchoolId === 'school2' ? '34' : '19';
+      if (url.searchParams.get('school') !== code) {
+        url.searchParams.set('school', code);
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {
+      // Ignore history errors in restricted contexts.
+    }
+  }, [activeSchoolId, activeSchool.name]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (currentUser) => {
@@ -89,23 +124,45 @@ export default function App() {
         setAuthReady(true);
         return;
       }
-
-      void checkIsAdminUser(currentUser)
-        .then((isAdminUser) => {
-          setRole(isAdminUser ? 'admin' : 'teacher');
-          setActiveSection(isAdminUser ? 'queue' : 'my_requests');
-          setAuthReady(true);
-        })
-        .catch(() => {
-          setRole('teacher');
-          setActiveSection('my_requests');
-          setAuthReady(true);
-        });
+      setAuthReady(true);
     });
     return unsub;
   }, []);
 
   const uid = user?.uid ?? '';
+
+  useEffect(() => {
+    if (!authReady || !uid) return;
+    const unsub = subscribeSchoolProfiles((nextProfiles) => {
+      setSchools(nextProfiles);
+      saveCachedSchoolProfiles(nextProfiles);
+    });
+    return unsub;
+  }, [authReady, uid]);
+
+  useEffect(() => {
+    if (!authReady || !user) return;
+    let cancelled = false;
+    void checkIsAdminUser(user, activeSchoolId)
+      .then((isAdminUser) => {
+        if (cancelled) return;
+        setRole(isAdminUser ? 'admin' : 'teacher');
+        setActiveSection((prev) => {
+          if (isAdminUser && prev === 'my_requests') return 'queue';
+          if (!isAdminUser && prev !== 'my_requests') return 'my_requests';
+          return prev;
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setRole('teacher');
+        setActiveSection('my_requests');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, activeSchoolId]);
+
   const isAdmin = role === 'admin';
 
   useEffect(() => {
@@ -114,7 +171,9 @@ export default function App() {
     setDataError('');
     const unsub = subscribeRequests(
       uid,
+      activeSchoolId,
       isAdmin,
+      isDirector,
       (items) => {
         setRequests(items);
         setRequestsLoading(false);
@@ -125,7 +184,7 @@ export default function App() {
       },
     );
     return unsub;
-  }, [authReady, uid, isAdmin]);
+  }, [authReady, uid, activeSchoolId, isAdmin, isDirector]);
 
   useEffect(() => {
     if (!authReady || !uid || !isAdmin) {
@@ -135,6 +194,8 @@ export default function App() {
     }
     setAdminsLoading(true);
     const unsub = subscribeAdmins(
+      activeSchoolId,
+      isDirector,
       (list) => {
         setAdmins(list);
         setAdminsLoading(false);
@@ -144,7 +205,7 @@ export default function App() {
       },
     );
     return unsub;
-  }, [authReady, uid, isAdmin]);
+  }, [authReady, uid, activeSchoolId, isAdmin, isDirector]);
 
   const showToast = (message: string) => {
     setToast(message);
@@ -246,7 +307,7 @@ export default function App() {
       await auth.currentUser.reload();
       await auth.currentUser.getIdToken(true);
       const refreshed = auth.currentUser;
-      const isAdminUser = await checkIsAdminUser(refreshed);
+      const isAdminUser = await checkIsAdminUser(refreshed, activeSchoolId);
       setRole(isAdminUser ? 'admin' : 'teacher');
       if (isAdminUser) setActiveSection('queue');
       showToast(
@@ -291,9 +352,26 @@ export default function App() {
 
   const currentUserLabel = user?.displayName || user?.email || 'Администратор';
 
+  const handleChangeSchool = (nextId: SchoolId) => {
+    if (nextId === activeSchoolId) return;
+    setActiveSchoolId(nextId);
+    setSelectedRequestId(null);
+    setStatusFilter('all');
+    setGradeFilter('all');
+    setSubjectFilter('all');
+    setQuery('');
+    showToast(`Открыта школа: ${schools[nextId].name}`);
+  };
+
+  const handleSaveSchoolProfile = async (name: string, badge: string) => {
+    if (!user) return;
+    await saveSchoolProfile(activeSchoolId, name, badge, user);
+    showToast('Название школы сохранено');
+  };
+
   const handleCreateRequest = async (input: NewRequestInput) => {
     if (!user) return;
-    const created = await createJournalRequest(input, user);
+    const created = await createJournalRequest(input, activeSchoolId, user);
     setStatusFilter('all');
     setQuery('');
     showToast(`Заявка ${created.displayCode} отправлена`);
@@ -363,7 +441,7 @@ export default function App() {
 
   const handleAddAdmin = async (input: NewAdminInput) => {
     if (!user) return;
-    await createAdminMember(input, user);
+    await createAdminMember(input, activeSchoolId, user);
     showToast(`Доступ выдан: ${input.fullName}`);
   };
 
@@ -390,6 +468,9 @@ export default function App() {
   if (!user) {
     return (
       <AuthGate
+        activeSchoolId={activeSchoolId}
+        schools={schools}
+        onChangeSchool={handleChangeSchool}
         loading={signingIn}
         error={authError}
         notice={authNotice}
@@ -430,6 +511,9 @@ export default function App() {
   return (
     <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[#141923]">
       <Sidebar
+        activeSchoolId={activeSchoolId}
+        schools={schools}
+        onChangeSchool={handleChangeSchool}
         activeSection={activeSection}
         onSelectSection={setActiveSection}
         role={role}
@@ -446,7 +530,7 @@ export default function App() {
 
       <div className="flex-1 min-w-0 flex flex-col">
         <div className="h-1 theme-top-stripe w-full shrink-0" aria-hidden="true" />
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-4 bg-white border-b border-[var(--border-subtle)] px-4 sm:px-8 h-16">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 bg-white border-b border-[var(--border-subtle)] px-4 sm:px-8 h-16">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -461,16 +545,26 @@ export default function App() {
             </h1>
           </div>
 
-          {activeSection !== 'my_requests' && (
-            <button
-              type="button"
-              onClick={() => setNewModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-[13px] font-medium text-white hover:bg-[var(--accent-primary-hover)] transition-colors whitespace-nowrap shrink-0 shadow-xs"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Новая заявка
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden sm:block">
+              <SchoolSwitcher
+                activeSchoolId={activeSchoolId}
+                schools={schools}
+                onChangeSchool={handleChangeSchool}
+                variant="compact"
+              />
+            </div>
+            {activeSection !== 'my_requests' && (
+              <button
+                type="button"
+                onClick={() => setNewModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-[13px] font-medium text-white hover:bg-[var(--accent-primary-hover)] transition-colors whitespace-nowrap shrink-0 shadow-xs"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Новая заявка
+              </button>
+            )}
+          </div>
         </header>
 
         <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1320px] w-full mx-auto">
@@ -524,12 +618,24 @@ export default function App() {
               <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-6 py-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[12px] font-semibold text-white ${
+                          activeSchoolId === 'school2'
+                            ? 'bg-[#047857]'
+                            : 'bg-[var(--accent-primary)]'
+                        }`}
+                      >
+                        <span className="font-mono">{activeSchool.badge}</span>
+                        {activeSchool.name}
+                      </span>
+                    </div>
                     <h2 className="text-[16px] font-semibold text-[#141923]">
                       Новая заявка на журнал
                     </h2>
                     <p className="mt-0.5 text-[13px] text-[#5B6472]">
                       Заполните поля со звёздочкой и подтвердите согласие на обработку персональных
-                      данных
+                      данных для «{activeSchool.name}»
                     </p>
                   </div>
                   <button
@@ -550,7 +656,7 @@ export default function App() {
                 {guideOpen && (
                   <div className="mt-3.5 rounded-lg border border-[var(--border-subtle)] bg-white p-4 text-[13px] text-[#3D4655]">
                     <p className="font-semibold text-[#141923] mb-2">
-                      Короткая памятка для учителей ЧОУ СОШ № 19
+                      Короткая памятка для учителей «{activeSchool.name}»
                     </p>
                     <ul className="space-y-1.5">
                       <li className="flex items-start gap-2">
@@ -601,6 +707,7 @@ export default function App() {
               </div>
               <div className="p-6">
                 <RequestForm
+                  schoolName={activeSchool.name}
                   idPrefix="inline-req"
                   existingRequests={requests}
                   defaultName={user.displayName ?? ''}
@@ -647,6 +754,7 @@ export default function App() {
 
           {activeSection === 'archive' && isAdmin && (
             <ArchiveView
+              schoolSlug={schoolSlug(activeSchoolId)}
               requests={requests}
               onOpenRequest={(req) => setSelectedRequestId(req.id)}
             />
@@ -654,6 +762,9 @@ export default function App() {
 
           {activeSection === 'admins' && isAdmin && (
             <AdminsView
+              schoolProfile={activeSchool}
+              schools={schools}
+              onSaveSchoolProfile={handleSaveSchoolProfile}
               admins={admins}
               loading={adminsLoading}
               onAddAdmin={handleAddAdmin}
@@ -663,12 +774,13 @@ export default function App() {
         </main>
 
         <footer className="px-4 sm:px-8 py-5 border-t border-[var(--border-subtle)] bg-white/70 text-[12px] text-[#5B6472] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <span>ЧОУ СОШ № 19 — Портал выдачи школьных журналов</span>
-          <span>Данные хранятся в общей защищённой базе</span>
+          <span>{activeSchool.name} — Портал выдачи школьных журналов</span>
+          <span>Данные школ хранятся раздельно в защищённой базе</span>
         </footer>
       </div>
 
       <RequestModal
+        schoolName={activeSchool.name}
         open={newModalOpen}
         onClose={() => setNewModalOpen(false)}
         existingRequests={requests}

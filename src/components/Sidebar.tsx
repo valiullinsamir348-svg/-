@@ -1,9 +1,14 @@
 import { Archive, BookOpen, Inbox, LogOut, Shield, X } from 'lucide-react';
 import type { UserRole, ViewSection } from '../types/journal';
+import type { SchoolId, SchoolProfile } from '../utils/schools';
 import type { ThemeId } from '../utils/theme';
+import { SchoolSwitcher } from './SchoolSwitcher';
 import { ThemePicker } from './ThemePicker';
 
 interface SidebarProps {
+  activeSchoolId: SchoolId;
+  schools: Record<SchoolId, SchoolProfile>;
+  onChangeSchool: (schoolId: SchoolId) => void;
   activeSection: ViewSection;
   onSelectSection: (section: ViewSection) => void;
   role: UserRole;
@@ -19,6 +24,9 @@ interface SidebarProps {
 }
 
 export function Sidebar({
+  activeSchoolId,
+  schools,
+  onChangeSchool,
   activeSection,
   onSelectSection,
   role,
@@ -32,6 +40,7 @@ export function Sidebar({
   onCloseMobile,
   onSignOut,
 }: SidebarProps) {
+  const activeSchool = schools[activeSchoolId];
   const navItems: Array<{
     id: ViewSection;
     label: string;
@@ -51,10 +60,10 @@ export function Sidebar({
       <div className="flex items-center justify-between px-5 h-16 border-b border-[var(--sidebar-border)]">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#141923] text-xs font-bold tracking-tight shadow-sm">
-            19
+            {activeSchool.badge}
           </div>
           <span className="text-[15px] font-bold tracking-tight text-white whitespace-nowrap truncate">
-            ЧОУ СОШ № 19
+            {activeSchool.name}
           </span>
         </div>
         <button
@@ -65,6 +74,15 @@ export function Sidebar({
         >
           <X className="h-5 w-5" />
         </button>
+      </div>
+
+      <div className="px-3 pt-3 pb-2 border-b border-[var(--sidebar-border)]">
+        <SchoolSwitcher
+          activeSchoolId={activeSchoolId}
+          schools={schools}
+          onChangeSchool={onChangeSchool}
+          variant="dark"
+        />
       </div>
 
       <nav className="flex-1 px-3 py-4 space-y-1" aria-label="Разделы портала">

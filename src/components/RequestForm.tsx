@@ -15,6 +15,7 @@ import {
 } from '../utils/journalLogic';
 
 interface RequestFormProps {
+  schoolName?: string;
   existingRequests: JournalRequest[];
   defaultName: string;
   defaultEmail: string;
@@ -28,6 +29,7 @@ interface RequestFormProps {
 }
 
 export function RequestForm({
+  schoolName = 'ЧОУ СОШ № 19',
   existingRequests,
   defaultName,
   defaultEmail,
@@ -477,8 +479,8 @@ export function RequestForm({
           />
           <p>
             Указанные данные (ФИО, дата рождения, почта образовательного портала и VK ID)
-            обрабатываются администрацией ЧОУ СОШ № 19 исключительно для выдачи и ведения школьных
-            журналов. Вы можете отозвать согласие, обратившись к директору.
+            обрабатываются администрацией «{schoolName}» исключительно для выдачи и ведения
+            школьных журналов. Вы можете отозвать согласие, обратившись к директору.
           </p>
         </div>
         {errors.pdConsent && (

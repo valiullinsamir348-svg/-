@@ -1,3 +1,5 @@
+import type { SchoolId } from '../utils/schools';
+
 export type RequestStatus = 'new' | 'in_progress' | 'issued' | 'rejected';
 
 export type RequestType = 'new_journal' | 'replacement' | 'access_restore' | 'correction';
@@ -18,6 +20,7 @@ export interface HistoryEntry {
 
 export interface AdminMember {
   id: string;
+  schoolId: SchoolId;
   fullName: string;
   birthDate: string;
   portalEmail: string;
@@ -39,6 +42,7 @@ export interface NewAdminInput {
 
 export interface JournalRequest {
   id: string;
+  schoolId: SchoolId;
   displayCode: string;
   ownerUid: string;
   ownerEmail: string;

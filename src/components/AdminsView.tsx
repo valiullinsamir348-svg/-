@@ -1,8 +1,14 @@
-import { useState, type FormEvent } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Check, Copy, Plus, Save, Trash2 } from 'lucide-react';
 import { POSITION_SUGGESTIONS } from '../data/constants';
 import { DIRECTOR_EMAIL } from '../firebase/client';
 import type { AdminMember, NewAdminInput } from '../types/journal';
+import {
+  getSchoolShareUrl,
+  SCHOOL_IDS,
+  type SchoolId,
+  type SchoolProfile,
+} from '../utils/schools';
 import {
   formatBirthDate,
   formatShortDate,
@@ -12,13 +18,50 @@ import {
 } from '../utils/journalLogic';
 
 interface AdminsViewProps {
+  schoolProfile: SchoolProfile;
+  schools: Record<SchoolId, SchoolProfile>;
+  onSaveSchoolProfile: (name: string, badge: string) => Promise<void>;
   admins: AdminMember[];
   loading: boolean;
   onAddAdmin: (input: NewAdminInput) => Promise<void>;
   onRemoveAdmin: (adminId: string) => Promise<void>;
 }
 
-export function AdminsView({ admins, loading, onAddAdmin, onRemoveAdmin }: AdminsViewProps) {
+export function AdminsView({
+  schoolProfile,
+  schools,
+  onSaveSchoolProfile,
+  admins,
+  loading,
+  onAddAdmin,
+  onRemoveAdmin,
+}: AdminsViewProps) {
+  const [schoolName, setSchoolName] = useState(schoolProfile.name);
+  const [schoolBadge, setSchoolBadge] = useState(schoolProfile.badge);
+  const [savingSchool, setSavingSchool] = useState(false);
+  const [schoolError, setSchoolError] = useState('');
+  const [copiedSchoolId, setCopiedSchoolId] = useState<SchoolId | null>(null);
+
+  const handleCopySchoolLink = async (id: SchoolId) => {
+    const url = getSchoolShareUrl(id);
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(url);
+        setCopiedSchoolId(id);
+        window.setTimeout(() => {
+          setCopiedSchoolId((prev) => (prev === id ? null : prev));
+        }, 2000);
+      }
+    } catch {
+      // Clipboard unavailable — link text remains visible to copy manually.
+    }
+  };
+
+  useEffect(() => {
+    setSchoolName(schoolProfile.name);
+    setSchoolBadge(schoolProfile.badge);
+    setSchoolError('');
+  }, [schoolProfile.id, schoolProfile.name, schoolProfile.badge]);
   const [fullName, setFullName] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [portalEmail, setPortalEmail] = useState('');
@@ -64,12 +107,151 @@ export function AdminsView({ admins, loading, onAddAdmin, onRemoveAdmin }: Admin
     }
   };
 
+  const handleSaveSchool = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmedName = schoolName.trim();
+    const trimmedBadge = schoolBadge.trim();
+    if (trimmedName.length < 2) {
+      setSchoolError('Укажите название школы (минимум 2 символа).');
+      return;
+    }
+    if (trimmedBadge.length < 1 || trimmedBadge.length > 3) {
+      setSchoolError('Значок должен содержать от 1 до 3 символов.');
+      return;
+    }
+    setSchoolError('');
+    setSavingSchool(true);
+    try {
+      await onSaveSchoolProfile(trimmedName, trimmedBadge);
+    } catch {
+      setSchoolError('Не удалось сохранить название школы.');
+    } finally {
+      setSavingSchool(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
+      <section className="rounded-xl border border-[var(--border-subtle)] bg-white p-5 sm:p-6 shadow-xs space-y-3">
+        <div>
+          <h2 className="text-[16px] font-semibold text-[#141923]">
+            Отдельные ссылки для каждой школы
+          </h2>
+          <p className="mt-1 text-[13px] text-[#5B6472]">
+            Отправляйте учителям ссылку именно своей школы — портал сразу откроется на нужной
+            школе, и никто не перепутает.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {SCHOOL_IDS.map((id) => {
+            const school = schools[id];
+            const url = getSchoolShareUrl(id);
+            const copied = copiedSchoolId === id;
+            return (
+              <div
+                key={id}
+                className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[12px] font-bold text-white ${
+                      id === 'school2' ? 'bg-[#047857]' : 'bg-[var(--accent-primary)]'
+                    }`}
+                  >
+                    {school.badge}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-[#141923] truncate">
+                      {school.name}
+                    </p>
+                    <p className="font-mono text-[12px] text-[#5B6472] truncate">{url}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopySchoolLink(id)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#D8DCE5] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141923] hover:bg-[#F3F4F6] shrink-0 whitespace-nowrap"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
+                      Скопировано
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      Копировать
+                    </>
+                  )}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       <section className="rounded-xl border border-[var(--border-subtle)] bg-white p-5 sm:p-6 shadow-xs">
-        <h2 className="text-[16px] font-semibold text-[#141923]">Выдать доступ администратору</h2>
+        <h2 className="text-[16px] font-semibold text-[#141923]">Название и значок школы</h2>
         <p className="mt-1 text-[13px] text-[#5B6472]">
-          Добавьте реальных сотрудников, которые будут выдавать журналы. Как только они войдут через указанную почту (логин), им откроется панель администрации.
+          Данные этой школы изолированы от другой школы: у неё свои заявки, архив и администраторы.
+        </p>
+        <form onSubmit={(e) => void handleSaveSchool(e)} className="mt-4 flex flex-col sm:flex-row sm:items-end gap-3" noValidate>
+          <div className="flex-1">
+            <label htmlFor="school-name-input" className="block text-[13px] font-medium text-[#141923] mb-1">
+              Название школы
+            </label>
+            <input
+              id="school-name-input"
+              type="text"
+              maxLength={80}
+              value={schoolName}
+              onChange={(e) => {
+                setSchoolName(e.target.value);
+                setSchoolError('');
+              }}
+              placeholder="Официальное название школы"
+              className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-2 text-[14px] text-[#141923] placeholder:text-[#8A93A2] focus:border-[var(--accent-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/15"
+            />
+          </div>
+          <div className="sm:w-32">
+            <label htmlFor="school-badge-input" className="block text-[13px] font-medium text-[#141923] mb-1">
+              Значок (1–3 симв.)
+            </label>
+            <input
+              id="school-badge-input"
+              type="text"
+              maxLength={3}
+              value={schoolBadge}
+              onChange={(e) => {
+                setSchoolBadge(e.target.value);
+                setSchoolError('');
+              }}
+              placeholder="19"
+              className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-2 text-[14px] font-mono text-[#141923] placeholder:text-[#8A93A2] focus:border-[var(--accent-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/15"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={savingSchool}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-[13px] font-medium text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-60 whitespace-nowrap transition-colors"
+          >
+            <Save className="h-4 w-4" aria-hidden="true" />
+            {savingSchool ? 'Сохраняем...' : 'Сохранить'}
+          </button>
+        </form>
+        {schoolError && (
+          <p role="alert" className="mt-2 text-[12px] font-medium text-[#B91C1C]">
+            {schoolError}
+          </p>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-[var(--border-subtle)] bg-white p-5 sm:p-6 shadow-xs">
+        <h2 className="text-[16px] font-semibold text-[#141923]">
+          Выдать доступ администратору ({schoolProfile.name})
+        </h2>
+        <p className="mt-1 text-[13px] text-[#5B6472]">
+          Добавьте реальных сотрудников, которые будут выдавать журналы именно в «{schoolProfile.name}». Как только они войдут через указанную почту (логин), им откроется панель администрации этой школы.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
@@ -205,9 +387,11 @@ export function AdminsView({ admins, loading, onAddAdmin, onRemoveAdmin }: Admin
 
       <section className="rounded-xl border border-[var(--border-subtle)] bg-white overflow-hidden shadow-xs">
         <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-5 py-4">
-          <h2 className="text-[16px] font-semibold text-[#141923]">Список администрации с доступом</h2>
+          <h2 className="text-[16px] font-semibold text-[#141923]">
+            Администрация «{schoolProfile.name}»
+          </h2>
           <p className="mt-0.5 text-[13px] text-[#5B6472]">
-            Директор ({DIRECTOR_EMAIL}) всегда имеет полный доступ.
+            Директор ({DIRECTOR_EMAIL}) всегда имеет доступ к обеим школам, остальные сотрудники — только к своей.
           </p>
         </div>
 

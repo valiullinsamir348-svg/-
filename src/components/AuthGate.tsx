@@ -1,11 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { BookOpen, CheckCircle2, Eye, EyeOff, ShieldCheck, Users } from 'lucide-react';
+import type { SchoolId, SchoolProfile } from '../utils/schools';
 import type { ThemeId } from '../utils/theme';
+import { SchoolSwitcher } from './SchoolSwitcher';
 import { ThemePicker } from './ThemePicker';
 
 export type AuthMode = 'login' | 'register' | 'reset';
 
 interface AuthGateProps {
+  activeSchoolId: SchoolId;
+  schools: Record<SchoolId, SchoolProfile>;
+  onChangeSchool: (schoolId: SchoolId) => void;
   loading: boolean;
   error: string;
   notice: string;
@@ -18,6 +23,9 @@ interface AuthGateProps {
 }
 
 export function AuthGate({
+  activeSchoolId,
+  schools,
+  onChangeSchool,
   loading,
   error,
   notice,
@@ -28,6 +36,7 @@ export function AuthGate({
   onRegister,
   onResetPassword,
 }: AuthGateProps) {
+  const activeSchool = schools[activeSchoolId];
   const [mode, setMode] = useState<AuthMode>('login');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -93,17 +102,28 @@ export function AuthGate({
           aria-hidden="true"
         />
 
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#141923] text-[15px] font-bold tracking-tight shadow-sm">
-            19
+        <div className="relative z-10 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#141923] text-[15px] font-bold tracking-tight shadow-sm">
+              {activeSchool.badge}
+            </div>
+            <div className="min-w-0">
+              <span className="block text-[17px] font-bold tracking-tight leading-tight truncate">
+                {activeSchool.name}
+              </span>
+              <span className="block text-[12px] text-white/75">
+                Портал выдачи школьных журналов
+              </span>
+            </div>
           </div>
-          <div>
-            <span className="block text-[17px] font-bold tracking-tight leading-tight">
-              ЧОУ СОШ № 19
-            </span>
-            <span className="block text-[12px] text-white/75">
-              Портал выдачи школьных журналов
-            </span>
+
+          <div className="max-w-xs">
+            <SchoolSwitcher
+              activeSchoolId={activeSchoolId}
+              schools={schools}
+              onChangeSchool={onChangeSchool}
+              variant="light"
+            />
           </div>
         </div>
 
@@ -351,7 +371,7 @@ export function AuthGate({
               />
               <span>
                 Персональные данные (ФИО, дата рождения и почта образовательного портала) видны
-                только автору заявки и администрации ЧОУ СОШ № 19.
+                только автору заявки и администрации «{activeSchool.name}».
               </span>
             </div>
           </div>

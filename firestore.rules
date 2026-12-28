@@ -21,6 +21,14 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidSchoolId(value) {
+      return value in ['sosh19', 'school2'];
+    }
+
+    function docSchoolId(data) {
+      return ('schoolId' in data) ? data.schoolId : 'sosh19';
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
@@ -41,9 +49,12 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.token.email.lower() == 'valiullinsamir348@gmail.com';
     }
 
-    function isAdmin() {
+    function isAdminForSchool(schoolId) {
       return isBootstrappedDirector() || (
-        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(emailKey(request.auth.token.email)))
+        isVerifiedUser()
+        && isValidSchoolId(schoolId)
+        && exists(/databases/$(database)/documents/admins/$(emailKey(request.auth.token.email)))
+        && docSchoolId(get(/databases/$(database)/documents/admins/$(emailKey(request.auth.token.email))).data) == schoolId
       );
     }
 
@@ -61,15 +72,26 @@ service cloud.firestore {
       );
     }
 
+    function isValidSchoolProfile(data) {
+      return data.keys().hasAll(['name', 'badge', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'badge', 'updatedByUid', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.badge is string && data.badge.size() >= 1 && data.badge.size() <= 3
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAdminMember(data) {
       return data.keys().hasAll([
           'fullName', 'birthDate', 'portalEmail', 'loginEmail',
           'position', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
+          'schoolId',
           'fullName', 'birthDate', 'portalEmail', 'loginEmail',
           'position', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'
         ])
+        && (!('schoolId' in data) || isValidSchoolId(data.schoolId))
         && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 140
         && isValidDate(data.birthDate)
         && isValidEmail(data.portalEmail)
@@ -92,6 +114,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
+          'schoolId',
           'displayCode', 'ownerUid', 'ownerEmail',
           'fullName', 'birthDate', 'portalEmail', 'contact',
           'gradeClass', 'hasHomeroom', 'homeroomClass',
@@ -100,6 +123,7 @@ service cloud.firestore {
           'status', 'assignee', 'journalUrl', 'adminNote',
           'createdAt', 'updatedAt'
         ])
+        && (!('schoolId' in data) || isValidSchoolId(data.schoolId))
         && data.displayCode is string && data.displayCode.size() >= 3 && data.displayCode.size() <= 32
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
         && isValidEmail(data.ownerEmail)
@@ -136,26 +160,44 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    // ---------- /schools/{schoolId} ----------
+    match /schools/{schoolId} {
+      allow get: if isSignedIn() && isValidSchoolId(schoolId);
+      allow list: if isSignedIn();
+
+      allow create, update: if isAdminForSchool(schoolId)
+        && isValidSchoolId(schoolId)
+        && isValidSchoolProfile(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
     // ---------- /admins/{adminKey} ----------
     match /admins/{adminKey} {
       allow get: if isVerifiedUser() && isValidId(adminKey) && (
-        isAdmin() || adminKey == emailKey(request.auth.token.email)
+        adminKey == emailKey(request.auth.token.email)
+        || isAdminForSchool(docSchoolId(existing()))
       );
 
-      allow list: if isAdmin();
+      allow list: if isBootstrappedDirector()
+        || (isVerifiedUser() && isAdminForSchool(resource.data.schoolId));
 
-      allow create: if isAdmin()
-        && isValidId(adminKey)
+      allow create: if isValidId(adminKey)
         && isValidAdminMember(incoming())
+        && ('schoolId' in incoming())
+        && isAdminForSchool(incoming().schoolId)
         && adminKey == emailKey(incoming().loginEmail)
         && incoming().addedByUid == request.auth.uid
         && incoming().addedByEmail.lower() == request.auth.token.email.lower()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isAdmin()
-        && isValidId(adminKey)
+      allow update: if isValidId(adminKey)
         && isValidAdminMember(incoming())
+        && isAdminForSchool(docSchoolId(existing()))
+        && docSchoolId(incoming()) == docSchoolId(existing())
         && incoming().loginEmail == existing().loginEmail
         && incoming().addedByUid == existing().addedByUid
         && incoming().addedByEmail == existing().addedByEmail
@@ -165,24 +207,25 @@ service cloud.firestore {
           'fullName', 'birthDate', 'portalEmail', 'position', 'updatedAt'
         ]);
 
-      allow delete: if isAdmin()
-        && isValidId(adminKey)
+      allow delete: if isValidId(adminKey)
+        && isAdminForSchool(docSchoolId(existing()))
         && existing().loginEmail != 'valiullinsamir348@gmail.com';
     }
 
     // ---------- /requests/{requestId} ----------
     match /requests/{requestId} {
       allow get: if isSignedInWithEmail() && isValidId(requestId) && (
-        isAdmin() || existing().ownerUid == request.auth.uid
+        isAdminForSchool(docSchoolId(existing())) || existing().ownerUid == request.auth.uid
       );
 
-      allow list: if isSignedInWithEmail() && (
-        isAdmin() || resource.data.ownerUid == request.auth.uid
-      );
+      allow list: if isBootstrappedDirector()
+        || (isSignedInWithEmail() && resource.data.ownerUid == request.auth.uid)
+        || (isVerifiedUser() && isAdminForSchool(resource.data.schoolId));
 
       allow create: if isSignedInWithEmail()
         && isValidId(requestId)
         && isValidJournalRequest(incoming())
+        && ('schoolId' in incoming())
         && incoming().ownerUid == request.auth.uid
         && incoming().ownerEmail.lower() == request.auth.token.email.lower()
         && incoming().pdConsent == true
@@ -197,6 +240,7 @@ service cloud.firestore {
       allow update: if isSignedInWithEmail()
         && isValidId(requestId)
         && isValidJournalRequest(incoming())
+        && docSchoolId(incoming()) == docSchoolId(existing())
         && incoming().ownerUid == existing().ownerUid
         && incoming().ownerEmail == existing().ownerEmail
         && incoming().displayCode == existing().displayCode
@@ -204,7 +248,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            isAdmin()
+            isAdminForSchool(docSchoolId(existing()))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'assignee', 'journalUrl', 'adminNote', 'updatedAt'
             ])
@@ -222,7 +266,7 @@ service cloud.firestore {
 
       allow delete: if isSignedInWithEmail()
         && isValidId(requestId)
-        && isAdmin();
+        && isAdminForSchool(docSchoolId(existing()));
 
       // ---------- /requests/{requestId}/history/{entryId} ----------
       match /history/{entryId} {
@@ -230,14 +274,14 @@ service cloud.firestore {
           && isValidId(requestId)
           && isValidId(entryId)
           && (
-            isAdmin()
+            isAdminForSchool(docSchoolId(get(/databases/$(database)/documents/requests/$(requestId)).data))
             || get(/databases/$(database)/documents/requests/$(requestId)).data.ownerUid == request.auth.uid
           );
 
         allow list: if isSignedInWithEmail()
           && isValidId(requestId)
           && (
-            isAdmin()
+            isAdminForSchool(docSchoolId(get(/databases/$(database)/documents/requests/$(requestId)).data))
             || get(/databases/$(database)/documents/requests/$(requestId)).data.ownerUid == request.auth.uid
           );
 
@@ -249,7 +293,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && existsAfter(/databases/$(database)/documents/requests/$(requestId))
           && (
-            isAdmin()
+            isAdminForSchool(docSchoolId(getAfter(/databases/$(database)/documents/requests/$(requestId)).data))
             || getAfter(/databases/$(database)/documents/requests/$(requestId)).data.ownerUid == request.auth.uid
           );
 

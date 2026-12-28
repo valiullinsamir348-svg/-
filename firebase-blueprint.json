@@ -1,10 +1,46 @@
 {
   "entities": {
-    "AdminMember": {
-      "title": "AdminMember",
-      "description": "Authorized school administrator who can view all journal requests, issue journals, and manage staff access.",
+    "SchoolProfile": {
+      "title": "SchoolProfile",
+      "description": "Display metadata (name and short monogram badge) for an isolated school workspace.",
       "type": "object",
       "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Official school name."
+        },
+        "badge": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3,
+          "description": "Short 1-3 character badge shown in navigation."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of administrator who updated the name."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["name", "badge", "updatedByUid", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized school administrator who can view all journal requests, issue journals, and manage staff access for their assigned school.",
+      "type": "object",
+      "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sosh19", "school2"],
+          "description": "School scope for this administrator (legacy docs default to sosh19)."
+        },
         "fullName": {
           "type": "string",
           "minLength": 2,
@@ -75,6 +111,11 @@
       "description": "Teacher request for creating, replacing, restoring access to, or correcting a school journal.",
       "type": "object",
       "properties": {
+        "schoolId": {
+          "type": "string",
+          "enum": ["sosh19", "school2"],
+          "description": "School identifier isolating requests between schools (legacy docs default to sosh19)."
+        },
         "displayCode": {
           "type": "string",
           "minLength": 3,
@@ -254,6 +295,10 @@
     }
   },
   "firestore": {
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/SchoolProfile" },
+      "description": "Editable display name and badge for each isolated school."
+    },
     "/admins/{adminKey}": {
       "schema": { "$ref": "#/entities/AdminMember" },
       "description": "Authorized administrators keyed by encoded lowercase Google sign-in email."

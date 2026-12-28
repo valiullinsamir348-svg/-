@@ -4,6 +4,7 @@ import type { JournalRequest, NewRequestInput } from '../types/journal';
 import { RequestForm } from './RequestForm';
 
 interface RequestModalProps {
+  schoolName: string;
   open: boolean;
   onClose: () => void;
   existingRequests: JournalRequest[];
@@ -14,6 +15,7 @@ interface RequestModalProps {
 }
 
 export function RequestModal({
+  schoolName,
   open,
   onClose,
   existingRequests,
@@ -67,6 +69,7 @@ export function RequestModal({
 
         <div className="p-6">
           <RequestForm
+            schoolName={schoolName}
             idPrefix="modal-req"
             existingRequests={existingRequests}
             defaultName={defaultName}

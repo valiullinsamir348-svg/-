@@ -1,0 +1,360 @@
+import { REQUEST_TYPE_LABELS, STATUS_LABELS } from '../data/constants';
+import type {
+  JournalRequest,
+  NewAdminInput,
+  NewRequestInput,
+  PortalStats,
+  RequestFilters,
+  RequestStatus,
+} from '../types/journal';
+
+export interface FormValidationErrors {
+  fullName?: string;
+  birthDate?: string;
+  portalEmail?: string;
+  gradeClass?: string;
+  homeroomClass?: string;
+  subject?: string;
+  period?: string;
+  pdConsent?: string;
+}
+
+export interface AdminFormErrors {
+  fullName?: string;
+  birthDate?: string;
+  portalEmail?: string;
+  loginEmail?: string;
+  position?: string;
+}
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+export function normalizeText(value: string): string {
+  return value.trim().toLocaleLowerCase('ru-RU');
+}
+
+export function isValidEmail(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed.length >= 5 && trimmed.length <= 180 && EMAIL_REGEX.test(trimmed);
+}
+
+export function isValidBirthDate(value: string): boolean {
+  const trimmed = value.trim();
+  if (!DATE_REGEX.test(trimmed)) return false;
+  const parsed = Date.parse(`${trimmed}T00:00:00.000Z`);
+  return !Number.isNaN(parsed);
+}
+
+export function isValidUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 500) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function generateDisplayCode(now = new Date()): string {
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  const rand = Math.floor(1000 + Math.random() * 9000);
+  return `Ж-${month}${day}-${rand}`;
+}
+
+export function generateDocId(prefix: string): string {
+  const ts = Date.now().toString(36);
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${ts}-${rand}`;
+}
+
+export function validateNewRequest(input: NewRequestInput): FormValidationErrors {
+  const errors: FormValidationErrors = {};
+  if (input.fullName.trim().length < 2) {
+    errors.fullName = 'Укажите ФИО полностью (минимум 2 символа)';
+  }
+  if (!isValidBirthDate(input.birthDate)) {
+    errors.birthDate = 'Укажите корректную дату рождения';
+  }
+  if (!isValidEmail(input.portalEmail)) {
+    errors.portalEmail = 'Укажите корректную почту с образовательного портала';
+  }
+  if (!input.gradeClass.trim()) {
+    errors.gradeClass = 'Укажите класс (например, 5А, 7Г, 10-ФМ)';
+  }
+  if (input.hasHomeroom && !input.homeroomClass.trim()) {
+    errors.homeroomClass = 'Укажите класс для классного руководства';
+  }
+  if (!input.subject.trim()) {
+    errors.subject = 'Укажите предмет';
+  }
+  if (!input.period.trim()) {
+    errors.period = 'Укажите учебный период';
+  }
+  if (!input.pdConsent) {
+    errors.pdConsent = 'Необходимо дать согласие на обработку персональных данных';
+  }
+  return errors;
+}
+
+export function validateNewAdmin(input: NewAdminInput): AdminFormErrors {
+  const errors: AdminFormErrors = {};
+  if (input.fullName.trim().length < 2) {
+    errors.fullName = 'Укажите ФИО администратора';
+  }
+  if (!isValidBirthDate(input.birthDate)) {
+    errors.birthDate = 'Укажите корректную дату рождения';
+  }
+  if (!isValidEmail(input.portalEmail)) {
+    errors.portalEmail = 'Укажите почту с образовательного портала';
+  }
+  if (!isValidEmail(input.loginEmail)) {
+    errors.loginEmail = 'Укажите почту (логин) для входа';
+  }
+  if (input.position.trim().length < 2) {
+    errors.position = 'Укажите должность (например, Завуч)';
+  }
+  return errors;
+}
+
+export function findPotentialDuplicates(
+  requests: JournalRequest[],
+  candidate: Pick<NewRequestInput, 'gradeClass' | 'subject' | 'period'>,
+): JournalRequest[] {
+  const gradeNorm = normalizeText(candidate.gradeClass);
+  const subjectNorm = normalizeText(candidate.subject);
+  const periodNorm = normalizeText(candidate.period);
+
+  if (!gradeNorm || !subjectNorm) {
+    return [];
+  }
+
+  return requests.filter((req) => {
+    if (req.status === 'rejected') return false;
+    const sameClass = normalizeText(req.gradeClass) === gradeNorm;
+    const sameSubject = normalizeText(req.subject) === subjectNorm;
+    const samePeriod = !periodNorm || normalizeText(req.period) === periodNorm;
+    return sameClass && sameSubject && samePeriod;
+  });
+}
+
+export function filterAndSortRequests(
+  requests: JournalRequest[],
+  filters: RequestFilters,
+): JournalRequest[] {
+  const q = normalizeText(filters.query);
+
+  return requests
+    .filter((req) => {
+      if (filters.status !== 'all' && req.status !== filters.status) {
+        return false;
+      }
+      if (filters.gradeClass !== 'all' && req.gradeClass !== filters.gradeClass) {
+        return false;
+      }
+      if (filters.subject !== 'all' && req.subject !== filters.subject) {
+        return false;
+      }
+      if (!q) return true;
+
+      const haystack = [
+        req.displayCode,
+        req.fullName,
+        req.portalEmail,
+        req.contact,
+        req.gradeClass,
+        req.homeroomClass,
+        req.subject,
+        req.period,
+        req.assignee,
+        req.comment,
+        REQUEST_TYPE_LABELS[req.type],
+      ]
+        .join(' ')
+        .toLocaleLowerCase('ru-RU');
+
+      return haystack.includes(q);
+    })
+    .sort((a, b) => {
+      const rank: Record<RequestStatus, number> = {
+        new: 0,
+        in_progress: 1,
+        issued: 2,
+        rejected: 3,
+      };
+      if (rank[a.status] !== rank[b.status]) {
+        return rank[a.status] - rank[b.status];
+      }
+      if (a.urgent !== b.urgent && (a.status === 'new' || a.status === 'in_progress')) {
+        return a.urgent ? -1 : 1;
+      }
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+}
+
+export function computeStats(requests: JournalRequest[], referenceNowMs = Date.now()): PortalStats {
+  const weekAgoMs = referenceNowMs - 7 * 24 * 60 * 60 * 1000;
+  let newCount = 0;
+  let inProgressCount = 0;
+  let issuedCount = 0;
+  let rejectedCount = 0;
+  let issuedThisWeek = 0;
+  let urgentOpenCount = 0;
+
+  for (const req of requests) {
+    if (req.status === 'new') newCount += 1;
+    else if (req.status === 'in_progress') inProgressCount += 1;
+    else if (req.status === 'issued') {
+      issuedCount += 1;
+      const updatedMs = Date.parse(req.updatedAt);
+      if (!Number.isNaN(updatedMs) && updatedMs >= weekAgoMs) {
+        issuedThisWeek += 1;
+      }
+    } else if (req.status === 'rejected') {
+      rejectedCount += 1;
+    }
+
+    if (req.urgent && (req.status === 'new' || req.status === 'in_progress')) {
+      urgentOpenCount += 1;
+    }
+  }
+
+  return {
+    total: requests.length,
+    newCount,
+    inProgressCount,
+    issuedCount,
+    rejectedCount,
+    issuedThisWeek,
+    urgentOpenCount,
+  };
+}
+
+export function computeAdminStats(
+  requests: JournalRequest[],
+): Array<{ admin: string; issued: number; inProgress: number; rejected: number }> {
+  const map = new Map<string, { issued: number; inProgress: number; rejected: number }>();
+
+  for (const req of requests) {
+    if (!req.assignee) continue;
+    const entry = map.get(req.assignee) ?? { issued: 0, inProgress: 0, rejected: 0 };
+    if (req.status === 'issued') entry.issued += 1;
+    if (req.status === 'in_progress') entry.inProgress += 1;
+    if (req.status === 'rejected') entry.rejected += 1;
+    map.set(req.assignee, entry);
+  }
+
+  return Array.from(map.entries())
+    .map(([admin, counts]) => ({ admin, ...counts }))
+    .sort((a, b) => b.issued - a.issued || b.inProgress - a.inProgress);
+}
+
+export function formatChatReply(req: JournalRequest): string {
+  const contactPart = req.contact ? ` (${req.contact})` : '';
+  const header =
+    req.status === 'issued'
+      ? `Журнал выдан · ${req.displayCode}`
+      : req.status === 'rejected'
+        ? `Заявка отклонена · ${req.displayCode}`
+        : `Статус заявки ${req.displayCode}: ${STATUS_LABELS[req.status]}`;
+
+  const lines = [
+    header,
+    `ФИО: ${req.fullName}${contactPart}`,
+    `Почта обр. портала: ${req.portalEmail}`,
+    `Класс и предмет: ${req.gradeClass} — ${req.subject} (${req.period})`,
+  ];
+
+  if (req.hasHomeroom && req.homeroomClass) {
+    lines.push(`Классное руководство: ${req.homeroomClass}`);
+  }
+  if (req.status === 'issued' && req.journalUrl) {
+    lines.push(`Ссылка на журнал: ${req.journalUrl}`);
+  }
+  if (req.adminNote.trim()) {
+    const label = req.status === 'rejected' ? 'Причина' : 'Комментарий';
+    lines.push(`${label}: ${req.adminNote.trim()}`);
+  }
+  if (req.assignee) {
+    lines.push(`Ответственный: ${req.assignee}`);
+  }
+
+  return lines.join('\n');
+}
+
+export function formatShortDate(isoDate: string): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
+export function formatBirthDate(isoDate: string): string {
+  if (!DATE_REGEX.test(isoDate)) return '—';
+  const [y, m, d] = isoDate.split('-');
+  return `${d}.${m}.${y}`;
+}
+
+export function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'П';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+function escapeCsvCell(value: string): string {
+  const safe = value.replace(/"/g, '""');
+  return `"${safe}"`;
+}
+
+export function exportRequestsToCsv(requests: JournalRequest[]): string {
+  const headers = [
+    'Номер',
+    'Статус',
+    'ФИО',
+    'Дата рождения',
+    'Почта обр. портала',
+    'Контакт',
+    'Класс',
+    'Классное руководство',
+    'Предмет',
+    'Тип запроса',
+    'Период',
+    'Согласие на ОПД',
+    'Ответственный',
+    'Ссылка на журнал',
+    'Комментарий администрации',
+    'Обновлено',
+  ];
+
+  const rows = requests.map((req) => [
+    req.displayCode,
+    STATUS_LABELS[req.status],
+    req.fullName,
+    formatBirthDate(req.birthDate),
+    req.portalEmail,
+    req.contact,
+    req.gradeClass,
+    req.hasHomeroom ? req.homeroomClass : '',
+    req.subject,
+    REQUEST_TYPE_LABELS[req.type],
+    req.period,
+    req.pdConsent
+      ? `Да (${req.pdConsentAt ? formatShortDate(req.pdConsentAt) : 'подтверждено'})`
+      : 'Нет',
+    req.assignee,
+    req.journalUrl,
+    req.adminNote,
+    formatShortDate(req.updatedAt),
+  ]);
+
+  return [headers, ...rows]
+    .map((row) => row.map((cell) => escapeCsvCell(cell)).join(';'))
+    .join('\n');
+}

@@ -1,0 +1,630 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Menu, Plus } from 'lucide-react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
+import { AdminsView } from './components/AdminsView';
+import { ArchiveView } from './components/ArchiveView';
+import { AuthGate } from './components/AuthGate';
+import { QueueView } from './components/QueueView';
+import { RequestDrawer } from './components/RequestDrawer';
+import { RequestForm } from './components/RequestForm';
+import { RequestModal } from './components/RequestModal';
+import { Sidebar } from './components/Sidebar';
+import { auth } from './firebase/client';
+import {
+  checkIsAdminUser,
+  createAdminMember,
+  createJournalRequest,
+  deleteJournalRequest,
+  removeAdminMember,
+  subscribeAdmins,
+  subscribeRequests,
+  updateJournalRequest,
+} from './firebase/repository';
+import type {
+  AdminMember,
+  JournalRequest,
+  NewAdminInput,
+  NewRequestInput,
+  QueueLayout,
+  RequestStatus,
+  UserRole,
+  ViewSection,
+} from './types/journal';
+import { computeStats, filterAndSortRequests } from './utils/journalLogic';
+import { applyTheme, loadTheme, type ThemeId } from './utils/theme';
+
+export default function App() {
+  const [theme, setTheme] = useState<ThemeId>(() => loadTheme());
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [role, setRole] = useState<UserRole>('teacher');
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
+  const [verifying, setVerifying] = useState(false);
+
+  const [requests, setRequests] = useState<JournalRequest[]>([]);
+  const [requestsLoading, setRequestsLoading] = useState(true);
+  const [admins, setAdmins] = useState<AdminMember[]>([]);
+  const [adminsLoading, setAdminsLoading] = useState(true);
+  const [dataError, setDataError] = useState('');
+
+  const [activeSection, setActiveSection] = useState<ViewSection>('my_requests');
+  const [layout, setLayout] = useState<QueueLayout>('table');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<RequestStatus | 'all'>('all');
+  const [gradeFilter, setGradeFilter] = useState<string>('all');
+  const [subjectFilter, setSubjectFilter] = useState<string>('all');
+
+  const [newModalOpen, setNewModalOpen] = useState(false);
+  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      if (!currentUser) {
+        setRole('teacher');
+        setRequests([]);
+        setAdmins([]);
+        setRequestsLoading(false);
+        setAdminsLoading(false);
+        setActiveSection('my_requests');
+        setAuthReady(true);
+        return;
+      }
+
+      void checkIsAdminUser(currentUser)
+        .then((isAdminUser) => {
+          setRole(isAdminUser ? 'admin' : 'teacher');
+          setActiveSection(isAdminUser ? 'queue' : 'my_requests');
+          setAuthReady(true);
+        })
+        .catch(() => {
+          setRole('teacher');
+          setActiveSection('my_requests');
+          setAuthReady(true);
+        });
+    });
+    return unsub;
+  }, []);
+
+  const uid = user?.uid ?? '';
+  const isAdmin = role === 'admin';
+
+  useEffect(() => {
+    if (!authReady || !uid) return;
+    setRequestsLoading(true);
+    setDataError('');
+    const unsub = subscribeRequests(
+      uid,
+      isAdmin,
+      (items) => {
+        setRequests(items);
+        setRequestsLoading(false);
+      },
+      () => {
+        setRequestsLoading(false);
+        setDataError('Не удалось загрузить заявки. Проверьте доступ или обновите страницу.');
+      },
+    );
+    return unsub;
+  }, [authReady, uid, isAdmin]);
+
+  useEffect(() => {
+    if (!authReady || !uid || !isAdmin) {
+      setAdmins([]);
+      setAdminsLoading(false);
+      return;
+    }
+    setAdminsLoading(true);
+    const unsub = subscribeAdmins(
+      (list) => {
+        setAdmins(list);
+        setAdminsLoading(false);
+      },
+      () => {
+        setAdminsLoading(false);
+      },
+    );
+    return unsub;
+  }, [authReady, uid, isAdmin]);
+
+  const showToast = (message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === message ? null : prev));
+    }, 3000);
+  };
+
+  const mapAuthError = (error: unknown): string => {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+    switch (code) {
+      case 'auth/invalid-credential':
+      case 'auth/wrong-password':
+      case 'auth/user-not-found':
+        return 'Неверная почта или пароль.';
+      case 'auth/email-already-in-use':
+        return 'Аккаунт с такой почтой уже существует. Перейдите на вкладку «Вход».';
+      case 'auth/weak-password':
+        return 'Слишком слабый пароль. Используйте минимум 6 символов.';
+      case 'auth/invalid-email':
+        return 'Некорректный формат почты.';
+      case 'auth/too-many-requests':
+        return 'Слишком много попыток. Подождите немного и попробуйте снова.';
+      case 'auth/operation-not-allowed':
+        return 'Вход по почте и паролю ещё не включён в панели Firebase. Включите способ входа Email/Password в разделе Authentication → Sign-in method.';
+      default:
+        return 'Не удалось выполнить операцию. Проверьте данные и попробуйте снова.';
+    }
+  };
+
+  const handleLogin = async (email: string, password: string) => {
+    setSigningIn(true);
+    setAuthError('');
+    setAuthNotice('');
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (error) {
+      setAuthError(mapAuthError(error));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleRegister = async (fullName: string, email: string, password: string) => {
+    setSigningIn(true);
+    setAuthError('');
+    setAuthNotice('');
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      await updateProfile(cred.user, { displayName: fullName });
+      try {
+        await sendEmailVerification(cred.user);
+      } catch {
+        // Non-blocking if email sending is rate-limited.
+      }
+      setUser({ ...cred.user, displayName: fullName } as User);
+      showToast('Аккаунт создан. Проверьте почту для подтверждения адреса.');
+    } catch (error) {
+      setAuthError(mapAuthError(error));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleResetPassword = async (email: string) => {
+    setSigningIn(true);
+    setAuthError('');
+    setAuthNotice('');
+    try {
+      await sendPasswordResetEmail(auth, email);
+      setAuthNotice('Если такой аккаунт существует, мы отправили письмо со ссылкой для сброса пароля.');
+    } catch (error) {
+      setAuthError(mapAuthError(error));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!auth.currentUser) return;
+    setVerifying(true);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      showToast('Письмо для подтверждения отправлено повторно');
+    } catch {
+      showToast('Не удалось отправить письмо. Попробуйте позже.');
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    if (!auth.currentUser) return;
+    setVerifying(true);
+    try {
+      await auth.currentUser.reload();
+      await auth.currentUser.getIdToken(true);
+      const refreshed = auth.currentUser;
+      const isAdminUser = await checkIsAdminUser(refreshed);
+      setRole(isAdminUser ? 'admin' : 'teacher');
+      if (isAdminUser) setActiveSection('queue');
+      showToast(
+        refreshed.emailVerified
+          ? 'Почта подтверждена'
+          : 'Почта пока не подтверждена. Перейдите по ссылке из письма.',
+      );
+    } catch {
+      showToast('Не удалось проверить статус подтверждения');
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthError('');
+    setAuthNotice('');
+    await signOut(auth);
+  };
+
+  const stats = useMemo(() => computeStats(requests), [requests]);
+  const openCount = useMemo(
+    () => requests.filter((r) => r.status === 'new' || r.status === 'in_progress').length,
+    [requests],
+  );
+
+  const filteredRequests = useMemo(
+    () =>
+      filterAndSortRequests(requests, {
+        query,
+        status: statusFilter,
+        gradeClass: gradeFilter,
+        subject: subjectFilter,
+      }),
+    [requests, query, statusFilter, gradeFilter, subjectFilter],
+  );
+
+  const selectedRequest = useMemo(
+    () => requests.find((r) => r.id === selectedRequestId) ?? null,
+    [requests, selectedRequestId],
+  );
+
+  const currentUserLabel = user?.displayName || user?.email || 'Администратор';
+
+  const handleCreateRequest = async (input: NewRequestInput) => {
+    if (!user) return;
+    const created = await createJournalRequest(input, user);
+    setStatusFilter('all');
+    setQuery('');
+    showToast(`Заявка ${created.displayCode} отправлена`);
+  };
+
+  const handleQuickTake = async (req: JournalRequest) => {
+    if (!user) return;
+    try {
+      await updateJournalRequest(
+        req.id,
+        {
+          status: 'in_progress',
+          assignee: req.assignee || currentUserLabel,
+          journalUrl: req.journalUrl,
+          adminNote: req.adminNote,
+        },
+        'Заявка взята в работу',
+        user,
+        currentUserLabel,
+      );
+      showToast(`Заявка ${req.displayCode} взята в работу`);
+    } catch {
+      showToast('Не удалось обновить статус заявки');
+    }
+  };
+
+  const handleQuickComplete = async (req: JournalRequest) => {
+    if (!user) return;
+    try {
+      await updateJournalRequest(
+        req.id,
+        {
+          status: 'issued',
+          assignee: req.assignee || currentUserLabel,
+          journalUrl: req.journalUrl,
+          adminNote: req.adminNote,
+        },
+        'Заявка отмечена выполненной',
+        user,
+        currentUserLabel,
+      );
+      showToast(`Заявка ${req.displayCode} отмечена выполненной`);
+    } catch {
+      showToast('Не удалось отметить заявку выполненной');
+    }
+  };
+
+  const handleUpdateRequest = async (
+    id: string,
+    patch: {
+      status: RequestStatus;
+      assignee: string;
+      journalUrl: string;
+      adminNote: string;
+    },
+    historyText: string,
+  ) => {
+    if (!user) return;
+    await updateJournalRequest(id, patch, historyText, user, currentUserLabel);
+    showToast('Изменения сохранены');
+  };
+
+  const handleDeleteRequest = async (id: string) => {
+    await deleteJournalRequest(id);
+    showToast('Заявка удалена');
+  };
+
+  const handleAddAdmin = async (input: NewAdminInput) => {
+    if (!user) return;
+    await createAdminMember(input, user);
+    showToast(`Доступ выдан: ${input.fullName}`);
+  };
+
+  const handleRemoveAdmin = async (adminId: string) => {
+    await removeAdminMember(adminId);
+    showToast('Доступ администратора отозван');
+  };
+
+  const handleResetFilters = () => {
+    setQuery('');
+    setStatusFilter('all');
+    setGradeFilter('all');
+    setSubjectFilter('all');
+  };
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-[14px] text-[#5B6472]">
+        Загрузка портала...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <AuthGate
+        loading={signingIn}
+        error={authError}
+        notice={authNotice}
+        theme={theme}
+        onChangeTheme={setTheme}
+        onClearMessages={() => {
+          setAuthError('');
+          setAuthNotice('');
+        }}
+        onLogin={handleLogin}
+        onRegister={handleRegister}
+        onResetPassword={handleResetPassword}
+      />
+    );
+  }
+
+  const sectionHeader: Record<ViewSection, { title: string; subtitle: string }> = {
+    queue: {
+      title: 'Заявки на журналы',
+      subtitle: 'Общая очередь запросов от учителей в реальном времени',
+    },
+    archive: {
+      title: 'Архив выдач',
+      subtitle: 'Закрытые заявки, выданные ссылки и нагрузка администрации',
+    },
+    admins: {
+      title: 'Администрация и доступ',
+      subtitle: 'Выдача и отзыв прав на обработку заявок и выдачу журналов',
+    },
+    my_requests: {
+      title: 'Подать заявку и мои заявки',
+      subtitle: 'Заполните форму ниже — заявка сразу попадёт администрации, а статус отобразится в списке',
+    },
+  };
+
+  const currentHeading = sectionHeader[activeSection];
+
+  return (
+    <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[#141923]">
+      <Sidebar
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
+        role={role}
+        userEmail={user.email ?? ''}
+        userName={user.displayName ?? ''}
+        openCount={openCount}
+        adminCount={admins.length}
+        mobileOpen={mobileMenuOpen}
+        theme={theme}
+        onChangeTheme={setTheme}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        onSignOut={() => void handleSignOut()}
+      />
+
+      <div className="flex-1 min-w-0 flex flex-col">
+        <div className="h-1 theme-top-stripe w-full shrink-0" aria-hidden="true" />
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-4 bg-white border-b border-[var(--border-subtle)] px-4 sm:px-8 h-16">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Открыть меню"
+              className="lg:hidden rounded-md p-2 text-[#3D4655] hover:bg-[#F3F4F6]"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <h1 className="text-[17px] sm:text-[18px] font-semibold tracking-tight text-[#141923] truncate whitespace-nowrap">
+              {currentHeading.title}
+            </h1>
+          </div>
+
+          {activeSection !== 'my_requests' && (
+            <button
+              type="button"
+              onClick={() => setNewModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-[13px] font-medium text-white hover:bg-[var(--accent-primary-hover)] transition-colors whitespace-nowrap shrink-0 shadow-xs"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Новая заявка
+            </button>
+          )}
+        </header>
+
+        <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1320px] w-full mx-auto">
+          {!user.emailVerified && (
+            <div
+              role="status"
+              className="mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-[#F59E0B]/40 bg-[#FFFBEB] px-4 py-3 text-[13px] text-[#92400E]"
+            >
+              <p className="leading-snug">
+                Подтвердите вашу почту <strong>{user.email}</strong> по ссылке из письма. Для
+                директора и администрации права доступа включаются только после подтверждения.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={verifying}
+                  onClick={() => void handleResendVerification()}
+                  className="rounded-md border border-[#D97706]/40 bg-white px-3 py-1.5 text-[12px] font-medium text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-60 whitespace-nowrap"
+                >
+                  Отправить снова
+                </button>
+                <button
+                  type="button"
+                  disabled={verifying}
+                  onClick={() => void handleRefreshVerification()}
+                  className="rounded-md bg-[#B45309] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#92400E] disabled:opacity-60 whitespace-nowrap"
+                >
+                  Я подтвердил(а)
+                </button>
+              </div>
+            </div>
+          )}
+
+          <p className="mb-5 text-[14px] text-[#5B6472]">{currentHeading.subtitle}</p>
+
+          {dataError && (
+            <p
+              role="alert"
+              className="mb-4 rounded-md border border-[#B91C1C]/30 bg-[#FEF2F2] px-4 py-3 text-[13px] text-[#991B1B]"
+            >
+              {dataError}
+            </p>
+          )}
+
+          {activeSection === 'my_requests' && (
+            <section
+              aria-label="Форма подачи заявки на журнал"
+              className="mb-8 rounded-xl border border-[var(--border-subtle)] bg-white overflow-hidden shadow-xs"
+            >
+              <div className="h-1 theme-top-stripe w-full" aria-hidden="true" />
+              <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-6 py-4">
+                <h2 className="text-[16px] font-semibold text-[#141923]">Новая заявка на журнал</h2>
+                <p className="mt-0.5 text-[13px] text-[#5B6472]">
+                  Заполните поля со звёздочкой и подтвердите согласие на обработку персональных
+                  данных
+                </p>
+              </div>
+              <div className="p-6">
+                <RequestForm
+                  idPrefix="inline-req"
+                  existingRequests={requests}
+                  defaultName={user.displayName ?? ''}
+                  defaultEmail={user.email ?? ''}
+                  onCreate={handleCreateRequest}
+                  onInspectDuplicate={(dup) => setSelectedRequestId(dup.id)}
+                />
+              </div>
+            </section>
+          )}
+
+          {(activeSection === 'queue' || activeSection === 'my_requests') && (
+            <div className={activeSection === 'my_requests' ? 'space-y-4' : undefined}>
+              {activeSection === 'my_requests' && (
+                <h2 className="text-[16px] font-semibold text-[#141923]">
+                  Мои отправленные заявки
+                </h2>
+              )}
+              <QueueView
+                requests={filteredRequests}
+                allRequests={requests}
+                stats={stats}
+                role={role}
+                loading={requestsLoading}
+                layout={layout}
+                onChangeLayout={setLayout}
+                query={query}
+                onChangeQuery={setQuery}
+                statusFilter={statusFilter}
+                onChangeStatusFilter={setStatusFilter}
+                gradeFilter={gradeFilter}
+                onChangeGradeFilter={setGradeFilter}
+                subjectFilter={subjectFilter}
+                onChangeSubjectFilter={setSubjectFilter}
+                onResetFilters={handleResetFilters}
+                onOpenRequest={(req) => setSelectedRequestId(req.id)}
+                onQuickTake={handleQuickTake}
+                onQuickComplete={handleQuickComplete}
+                onOpenNewModal={() => setNewModalOpen(true)}
+                hideNewButton={activeSection === 'my_requests'}
+              />
+            </div>
+          )}
+
+          {activeSection === 'archive' && isAdmin && (
+            <ArchiveView
+              requests={requests}
+              onOpenRequest={(req) => setSelectedRequestId(req.id)}
+            />
+          )}
+
+          {activeSection === 'admins' && isAdmin && (
+            <AdminsView
+              admins={admins}
+              loading={adminsLoading}
+              onAddAdmin={handleAddAdmin}
+              onRemoveAdmin={handleRemoveAdmin}
+            />
+          )}
+        </main>
+
+        <footer className="px-4 sm:px-8 py-5 border-t border-[var(--border-subtle)] bg-white/70 text-[12px] text-[#5B6472] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <span>ЧОУ СОШ № 19 — Портал выдачи школьных журналов</span>
+          <span>Данные хранятся в общей защищённой базе</span>
+        </footer>
+      </div>
+
+      <RequestModal
+        open={newModalOpen}
+        onClose={() => setNewModalOpen(false)}
+        existingRequests={requests}
+        defaultName={user.displayName ?? ''}
+        defaultEmail={user.email ?? ''}
+        onCreate={handleCreateRequest}
+        onInspectDuplicate={(dup) => setSelectedRequestId(dup.id)}
+      />
+
+      <RequestDrawer
+        request={selectedRequest}
+        role={role}
+        admins={admins}
+        currentUserLabel={currentUserLabel}
+        onClose={() => setSelectedRequestId(null)}
+        onUpdate={handleUpdateRequest}
+        onDelete={handleDeleteRequest}
+      />
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 rounded-md bg-[#141923] px-4 py-2.5 text-[13px] font-medium text-white shadow-lg"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

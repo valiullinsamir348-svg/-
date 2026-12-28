@@ -1,0 +1,221 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  computeAdminStats,
+  computeStats,
+  exportRequestsToCsv,
+  filterAndSortRequests,
+  findPotentialDuplicates,
+  formatBirthDate,
+  formatChatReply,
+  isValidBirthDate,
+  isValidEmail,
+  isValidUrl,
+  validateNewAdmin,
+  validateNewRequest,
+} from './journalLogic';
+import type { JournalRequest } from '../types/journal';
+
+const TEST_REQUESTS: JournalRequest[] = [
+  {
+    id: 'req-1',
+    displayCode: 'Ж-0101-1001',
+    ownerUid: 'u1',
+    ownerEmail: 'user1@example.test',
+    fullName: 'Тестовый Преподаватель Один',
+    birthDate: '1990-05-14',
+    portalEmail: 'teacher1@edu.example.test',
+    contact: '@t1',
+    gradeClass: '7Г',
+    hasHomeroom: true,
+    homeroomClass: '8Б',
+    subject: 'История',
+    type: 'new_journal',
+    period: '3 четверть',
+    urgent: true,
+    comment: 'Проверка',
+    pdConsent: true,
+    pdConsentAt: '2026-12-27T18:00:00.000Z',
+    status: 'new',
+    assignee: '',
+    journalUrl: '',
+    adminNote: '',
+    createdAt: '2026-12-27T18:00:00.000Z',
+    updatedAt: '2026-12-27T18:00:00.000Z',
+  },
+  {
+    id: 'req-2',
+    displayCode: 'Ж-0101-1002',
+    ownerUid: 'u2',
+    ownerEmail: 'user2@example.test',
+    fullName: 'Тестовый Преподаватель Два',
+    birthDate: '1988-09-02',
+    portalEmail: 'teacher2@edu.example.test',
+    contact: '',
+    gradeClass: '11-ФМ',
+    hasHomeroom: false,
+    homeroomClass: '',
+    subject: 'Физика',
+    type: 'replacement',
+    period: '2 полугодие',
+    urgent: false,
+    comment: '',
+    pdConsent: true,
+    pdConsentAt: '2026-12-25T10:00:00.000Z',
+    status: 'issued',
+    assignee: 'Админ Тест',
+    journalUrl: 'https://example.test/journal-11fm',
+    adminNote: 'Выдано',
+    createdAt: '2026-12-25T10:00:00.000Z',
+    updatedAt: '2026-12-25T12:00:00.000Z',
+  },
+  {
+    id: 'req-3',
+    displayCode: 'Ж-0101-1003',
+    ownerUid: 'u2',
+    ownerEmail: 'user2@example.test',
+    fullName: 'Тестовый Преподаватель Два',
+    birthDate: '1988-09-02',
+    portalEmail: 'teacher2@edu.example.test',
+    contact: '',
+    gradeClass: '5В',
+    hasHomeroom: false,
+    homeroomClass: '',
+    subject: 'География',
+    type: 'new_journal',
+    period: '3 четверть',
+    urgent: false,
+    comment: '',
+    pdConsent: true,
+    pdConsentAt: '2026-12-24T10:00:00.000Z',
+    status: 'rejected',
+    assignee: 'Админ Тест',
+    journalUrl: '',
+    adminNote: 'Дубликат',
+    createdAt: '2026-12-24T10:00:00.000Z',
+    updatedAt: '2026-12-24T11:00:00.000Z',
+  },
+];
+
+test('validateNewRequest enforces ФИО, дата рождения, почта обр. портала, class, homeroom, and PD consent', () => {
+  const errors = validateNewRequest({
+    fullName: 'А',
+    birthDate: 'invalid',
+    portalEmail: 'not-an-email',
+    contact: '',
+    gradeClass: '',
+    hasHomeroom: true,
+    homeroomClass: '',
+    subject: 'История',
+    type: 'new_journal',
+    period: '3 четверть',
+    urgent: false,
+    comment: '',
+    pdConsent: false,
+  });
+  assert.ok(errors.fullName);
+  assert.ok(errors.birthDate);
+  assert.ok(errors.portalEmail);
+  assert.ok(errors.gradeClass);
+  assert.ok(errors.homeroomClass);
+  assert.ok(errors.pdConsent);
+  assert.equal(errors.subject, undefined);
+});
+
+test('validateNewAdmin enforces all required admin access fields', () => {
+  const invalid = validateNewAdmin({
+    fullName: '',
+    birthDate: '',
+    portalEmail: 'bad',
+    loginEmail: 'bad',
+    position: '',
+  });
+  assert.ok(invalid.fullName);
+  assert.ok(invalid.birthDate);
+  assert.ok(invalid.portalEmail);
+  assert.ok(invalid.loginEmail);
+  assert.ok(invalid.position);
+
+  const valid = validateNewAdmin({
+    fullName: 'Админ Тест',
+    birthDate: '1991-01-15',
+    portalEmail: 'admin@edu.example.test',
+    loginEmail: 'admin@gmail.com',
+    position: 'Завуч',
+  });
+  assert.equal(Object.keys(valid).length, 0);
+});
+
+test('findPotentialDuplicates matches active/issued custom classes and ignores rejected', () => {
+  const dup = findPotentialDuplicates(TEST_REQUESTS, {
+    gradeClass: '7г',
+    subject: 'история',
+    period: '3 четверть',
+  });
+  assert.equal(dup.length, 1);
+  assert.equal(dup[0].displayCode, 'Ж-0101-1001');
+
+  const rej = findPotentialDuplicates(TEST_REQUESTS, {
+    gradeClass: '5В',
+    subject: 'География',
+    period: '3 четверть',
+  });
+  assert.equal(rej.length, 0);
+});
+
+test('filterAndSortRequests searches portal email, homeroom class, and code', () => {
+  const byEmail = filterAndSortRequests(TEST_REQUESTS, {
+    query: 'teacher1@edu.example.test',
+    status: 'all',
+    gradeClass: 'all',
+    subject: 'all',
+  });
+  assert.equal(byEmail.length, 1);
+
+  const byHomeroom = filterAndSortRequests(TEST_REQUESTS, {
+    query: '8Б',
+    status: 'all',
+    gradeClass: 'all',
+    subject: 'all',
+  });
+  assert.equal(byHomeroom.length, 1);
+});
+
+test('computeStats and computeAdminStats aggregate accurately', () => {
+  const refMs = Date.parse('2026-12-28T00:00:00.000Z');
+  const stats = computeStats(TEST_REQUESTS, refMs);
+  assert.equal(stats.total, 3);
+  assert.equal(stats.newCount, 1);
+  assert.equal(stats.inProgressCount, 0);
+  assert.equal(stats.issuedCount, 1);
+  assert.equal(stats.rejectedCount, 1);
+  assert.equal(stats.urgentOpenCount, 1);
+
+  const admins = computeAdminStats(TEST_REQUESTS);
+  assert.equal(admins.length, 1);
+  assert.equal(admins[0].issued, 1);
+  assert.equal(admins[0].rejected, 1);
+});
+
+test('formatChatReply includes portal email and homeroom class', () => {
+  const reply = formatChatReply(TEST_REQUESTS[0]);
+  assert.match(reply, /teacher1@edu\.example\.test/);
+  assert.match(reply, /Классное руководство: 8Б/);
+});
+
+test('helpers validate email, birth date, URL, and format CSV', () => {
+  assert.equal(isValidEmail('user@edu.ru'), true);
+  assert.equal(isValidEmail('user'), false);
+  assert.equal(isValidBirthDate('1995-03-20'), true);
+  assert.equal(isValidBirthDate('20-03-1995'), false);
+  assert.equal(formatBirthDate('1995-03-20'), '20.03.1995');
+  assert.equal(isValidUrl('https://example.com'), true);
+  assert.equal(isValidUrl('javascript:void(0)'), false);
+
+  const csv = exportRequestsToCsv([TEST_REQUESTS[0]]);
+  assert.match(csv, /"Дата рождения"/);
+  assert.match(csv, /"Почта обр\. портала"/);
+  assert.match(csv, /"Классное руководство"/);
+  assert.match(csv, /"Согласие на ОПД"/);
+  assert.match(csv, /"14\.05\.1990"/);
+});

@@ -1,0 +1,270 @@
+{
+  "entities": {
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized school administrator who can view all journal requests, issue journals, and manage staff access.",
+      "type": "object",
+      "properties": {
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Full name (ФИО) of the administrator."
+        },
+        "birthDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10,
+          "description": "Date of birth in YYYY-MM-DD format."
+        },
+        "portalEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180,
+          "description": "Educational portal email address (required)."
+        },
+        "loginEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180,
+          "description": "Normalized lowercase Google sign-in email matching document key."
+        },
+        "position": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "School role or position (e.g., Директор, Завуч)."
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the administrator who granted access."
+        },
+        "addedByEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180,
+          "description": "Email of the administrator who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "fullName",
+        "birthDate",
+        "portalEmail",
+        "loginEmail",
+        "position",
+        "addedByUid",
+        "addedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "JournalRequest": {
+      "title": "JournalRequest",
+      "description": "Teacher request for creating, replacing, restoring access to, or correcting a school journal.",
+      "type": "object",
+      "properties": {
+        "displayCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "description": "Human-readable request number."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the teacher who submitted the request."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180,
+          "description": "Verified sign-in email of the teacher."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Teacher full name (ФИО)."
+        },
+        "birthDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10,
+          "description": "Teacher date of birth in YYYY-MM-DD format."
+        },
+        "portalEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180,
+          "description": "Teacher educational portal email (required)."
+        },
+        "contact": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional messenger contact."
+        },
+        "gradeClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Any school class (e.g., 5А, 7Г, 10-ФМ)."
+        },
+        "hasHomeroom": {
+          "type": "boolean",
+          "description": "Whether the teacher also has homeroom class leadership (классное руководство)."
+        },
+        "homeroomClass": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional additional homeroom class name."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Subject name."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["new_journal", "replacement", "access_restore", "correction"],
+          "description": "Type of journal request."
+        },
+        "period": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Academic term or period."
+        },
+        "urgent": {
+          "type": "boolean",
+          "description": "Urgent flag."
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Teacher comment."
+        },
+        "pdConsent": {
+          "type": "boolean",
+          "description": "Teacher consent to process personal data for journal issuance (must be true on create)."
+        },
+        "pdConsentAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when personal data processing consent was given."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "in_progress", "issued", "rejected"],
+          "description": "Current workflow status."
+        },
+        "assignee": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Name of responsible administrator."
+        },
+        "journalUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Issued journal URL (http/https or empty)."
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Administrator note or rejection reason."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "displayCode",
+        "ownerUid",
+        "ownerEmail",
+        "fullName",
+        "birthDate",
+        "portalEmail",
+        "contact",
+        "gradeClass",
+        "hasHomeroom",
+        "homeroomClass",
+        "subject",
+        "type",
+        "period",
+        "urgent",
+        "comment",
+        "status",
+        "assignee",
+        "journalUrl",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RequestHistoryEntry": {
+      "title": "RequestHistoryEntry",
+      "description": "Audit log entry inside a journal request subcollection.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the user performing the action."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Display name of the actor."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Description of the action."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server event timestamp."
+        }
+      },
+      "required": ["authorUid", "authorName", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminKey}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Authorized administrators keyed by encoded lowercase Google sign-in email."
+    },
+    "/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/JournalRequest" },
+      "description": "Private PII-bearing journal requests visible only to the submitting teacher and administrators."
+    },
+    "/requests/{requestId}/history/{entryId}": {
+      "schema": { "$ref": "#/entities/RequestHistoryEntry" },
+      "description": "Immutable history entries scoped to the parent journal request."
+    }
+  }
+}

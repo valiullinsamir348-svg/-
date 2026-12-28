@@ -1,0 +1,6 @@
+{
+  "name": "СНПМ — Портал выдачи журналов",
+  "description": "Веб-портал для онлайн-школы организации СНПМ: подача заявок учителями, проверка дублей, статусы выдачи журналов и копирование уведомлений для бесед.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

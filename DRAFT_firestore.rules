@@ -1,0 +1,259 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function emailKey(email) {
+      return email.lower().replace('[@]', '_at_').replace('[.]', '_dot_').replace('[+]', '_plus_');
+    }
+
+    function isBootstrappedDirector() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'valiullinsamir348@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedDirector() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(emailKey(request.auth.token.email)))
+      );
+    }
+
+    function isValidEmail(value) {
+      return value is string && value.size() >= 5 && value.size() <= 180 && value.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidDate(value) {
+      return value is string && value.size() == 10 && value.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidOptionalUrl(value) {
+      return value is string && value.size() <= 500 && (
+        value == '' || value.matches('^https?://[^\\s]+$')
+      );
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll([
+          'fullName', 'birthDate', 'portalEmail', 'loginEmail',
+          'position', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fullName', 'birthDate', 'portalEmail', 'loginEmail',
+          'position', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 140
+        && isValidDate(data.birthDate)
+        && isValidEmail(data.portalEmail)
+        && isValidEmail(data.loginEmail)
+        && data.loginEmail == data.loginEmail.lower()
+        && data.position is string && data.position.size() >= 2 && data.position.size() <= 100
+        && data.addedByUid is string && data.addedByUid.size() >= 1 && data.addedByUid.size() <= 128
+        && isValidEmail(data.addedByEmail)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJournalRequest(data) {
+      return data.keys().hasAll([
+          'displayCode', 'ownerUid', 'ownerEmail',
+          'fullName', 'birthDate', 'portalEmail', 'contact',
+          'gradeClass', 'hasHomeroom', 'homeroomClass',
+          'subject', 'type', 'period', 'urgent', 'comment',
+          'status', 'assignee', 'journalUrl', 'adminNote',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'displayCode', 'ownerUid', 'ownerEmail',
+          'fullName', 'birthDate', 'portalEmail', 'contact',
+          'gradeClass', 'hasHomeroom', 'homeroomClass',
+          'subject', 'type', 'period', 'urgent', 'comment',
+          'status', 'assignee', 'journalUrl', 'adminNote',
+          'createdAt', 'updatedAt'
+        ])
+        && data.displayCode is string && data.displayCode.size() >= 3 && data.displayCode.size() <= 32
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && isValidEmail(data.ownerEmail)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 140
+        && isValidDate(data.birthDate)
+        && isValidEmail(data.portalEmail)
+        && data.contact is string && data.contact.size() <= 120
+        && data.gradeClass is string && data.gradeClass.size() >= 1 && data.gradeClass.size() <= 40
+        && data.hasHomeroom is bool
+        && data.homeroomClass is string && data.homeroomClass.size() <= 40
+        && (!data.hasHomeroom || data.homeroomClass.size() >= 1)
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.type in ['new_journal', 'replacement', 'access_restore', 'correction']
+        && data.period is string && data.period.size() >= 1 && data.period.size() <= 60
+        && data.urgent is bool
+        && data.comment is string && data.comment.size() <= 1000
+        && data.status in ['new', 'in_progress', 'issued', 'rejected']
+        && data.assignee is string && data.assignee.size() <= 140
+        && isValidOptionalUrl(data.journalUrl)
+        && data.adminNote is string && data.adminNote.size() <= 1000
+        && (data.status != 'issued' || data.journalUrl.size() >= 8)
+        && (data.status != 'rejected' || data.adminNote.size() >= 2)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHistoryEntry(data) {
+      return data.keys().hasAll(['authorUid', 'authorName', 'text', 'createdAt'])
+        && data.keys().hasOnly(['authorUid', 'authorName', 'text', 'createdAt'])
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 140
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    // ---------- /admins/{adminKey} ----------
+    match /admins/{adminKey} {
+      // Signed-in verified user can check their own admin doc; admins can view all
+      allow get: if isVerifiedUser() && isValidId(adminKey) && (
+        isAdmin() || adminKey == emailKey(request.auth.token.email)
+      );
+
+      // Only admins can list the administrator directory (contains PII)
+      allow list: if isAdmin();
+
+      // Only admins can grant admin access
+      allow create: if isAdmin()
+        && isValidId(adminKey)
+        && isValidAdminMember(incoming())
+        && adminKey == emailKey(incoming().loginEmail)
+        && incoming().addedByUid == request.auth.uid
+        && incoming().addedByEmail.lower() == request.auth.token.email.lower()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Only admins can update admin details; loginEmail & createdAt immutable
+      allow update: if isAdmin()
+        && isValidId(adminKey)
+        && isValidAdminMember(incoming())
+        && incoming().loginEmail == existing().loginEmail
+        && incoming().addedByUid == existing().addedByUid
+        && incoming().addedByEmail == existing().addedByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'birthDate', 'portalEmail', 'position', 'updatedAt'
+        ]);
+
+      // Admins can revoke other admins (cannot delete bootstrapped director doc)
+      allow delete: if isAdmin()
+        && isValidId(adminKey)
+        && existing().loginEmail != 'valiullinsamir348@gmail.com';
+    }
+
+    // ---------- /requests/{requestId} ----------
+    match /requests/{requestId} {
+      allow get: if isVerifiedUser() && isValidId(requestId) && (
+        isAdmin() || existing().ownerUid == request.auth.uid
+      );
+
+      allow list: if isVerifiedUser() && (
+        isAdmin() || resource.data.ownerUid == request.auth.uid
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidJournalRequest(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().ownerEmail.lower() == request.auth.token.email.lower()
+        && incoming().status == 'new'
+        && incoming().assignee == ''
+        && incoming().journalUrl == ''
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidJournalRequest(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().displayCode == existing().displayCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Admin processes request (status, assignee, URL, note)
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assignee', 'journalUrl', 'adminNote', 'updatedAt'
+            ])
+          )
+          ||
+          // Action: Teacher updates own comment/contact/homeroom only while status is still 'new'
+          (
+            existing().ownerUid == request.auth.uid
+            && existing().status == 'new'
+            && incoming().status == 'new'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'contact', 'comment', 'urgent', 'hasHomeroom', 'homeroomClass', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(requestId)
+        && isAdmin();
+
+      // ---------- /requests/{requestId}/history/{entryId} ----------
+      match /history/{entryId} {
+        allow get: if isVerifiedUser()
+          && isValidId(requestId)
+          && isValidId(entryId)
+          && (
+            isAdmin()
+            || get(/databases/$(database)/documents/requests/$(requestId)).data.ownerUid == request.auth.uid
+          );
+
+        allow list: if isVerifiedUser()
+          && isValidId(requestId)
+          && (
+            isAdmin()
+            || get(/databases/$(database)/documents/requests/$(requestId)).data.ownerUid == request.auth.uid
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(requestId)
+          && isValidId(entryId)
+          && isValidHistoryEntry(incoming())
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/requests/$(requestId))
+          && (
+            isAdmin()
+            || getAfter(/databases/$(database)/documents/requests/$(requestId)).data.ownerUid == request.auth.uid
+          );
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

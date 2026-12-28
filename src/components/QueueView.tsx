@@ -19,7 +19,7 @@ import type {
   RequestStatus,
   UserRole,
 } from '../types/journal';
-import { formatBirthDate, formatShortDate } from '../utils/journalLogic';
+import { formatBirthDate, formatShortDate, normalizeVkUrl } from '../utils/journalLogic';
 import { StatusText } from './StatusText';
 
 interface QueueViewProps {
@@ -522,9 +522,28 @@ export function QueueView({
                       <dd className="mt-0.5 text-[#141923]">{REQUEST_TYPE_LABELS[req.type]}</dd>
                     </div>
                     <div>
-                      <dt className="text-[12px] text-[#6B7280]">Контакт для связи</dt>
-                      <dd className="mt-0.5 text-[#141923]">
-                        {req.contact || <span className="text-[#8A93A2]">Не указан</span>}
+                      <dt className="text-[12px] text-[#6B7280]">VK ID</dt>
+                      <dd className="mt-0.5 text-[#141923] break-all">
+                        {req.contact ? (
+                          (() => {
+                            const vkUrl = normalizeVkUrl(req.contact);
+                            return vkUrl ? (
+                              <a
+                                href={vkUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)] hover:underline"
+                              >
+                                {req.contact}
+                                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              </a>
+                            ) : (
+                              req.contact
+                            );
+                          })()
+                        ) : (
+                          <span className="text-[#8A93A2]">Не указан</span>
+                        )}
                       </dd>
                     </div>
                     <div>
@@ -692,8 +711,28 @@ export function QueueView({
                               </div>
                             </div>
                             <div>
-                              <dt className="text-[#6B7280]">Контакт для связи</dt>
-                              <dd className="text-[#141923]">{req.contact || 'Не указан'}</dd>
+                              <dt className="text-[#6B7280]">VK ID</dt>
+                              <dd className="text-[#141923] break-all">
+                                {req.contact ? (
+                                  (() => {
+                                    const vkUrl = normalizeVkUrl(req.contact);
+                                    return vkUrl ? (
+                                      <a
+                                        href={vkUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="font-medium text-[var(--accent-primary)] hover:underline"
+                                      >
+                                        {req.contact}
+                                      </a>
+                                    ) : (
+                                      req.contact
+                                    );
+                                  })()
+                                ) : (
+                                  'Не указан'
+                                )}
+                              </dd>
                             </div>
                             <div>
                               <dt className="text-[#6B7280]">Срочность</dt>

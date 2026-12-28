@@ -208,16 +208,20 @@ export function RequestForm({
             htmlFor={`${idPrefix}-contact`}
             className="block text-[13px] font-medium text-[#141923] mb-1"
           >
-            Контакт для связи (Discord / TG)
+            VK ID
           </label>
           <input
             id={`${idPrefix}-contact`}
             type="text"
             value={contact}
             onChange={(e) => setContact(e.target.value)}
-            placeholder="Необязательно"
+            placeholder="id123456789 или vk.com/id..."
             className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-2 text-[14px] text-[#141923] placeholder:text-[#8A93A2] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
           />
+          <p className="mt-1 text-[12px] text-[#6B7280]">
+            Только ВКонтакте — например, <span className="font-mono">id123456789</span> или ссылка
+            на профиль (необязательно).
+          </p>
         </div>
       </div>
 
@@ -472,9 +476,9 @@ export function RequestForm({
             aria-hidden="true"
           />
           <p>
-            Указанные данные (ФИО, дата рождения, почта образовательного портала и контакт для
-            связи) обрабатываются администрацией ЧОУ СОШ № 19 исключительно для выдачи и ведения
-            школьных журналов. Вы можете отозвать согласие, обратившись к директору.
+            Указанные данные (ФИО, дата рождения, почта образовательного портала и VK ID)
+            обрабатываются администрацией ЧОУ СОШ № 19 исключительно для выдачи и ведения школьных
+            журналов. Вы можете отозвать согласие, обратившись к директору.
           </p>
         </div>
         {errors.pdConsent && (

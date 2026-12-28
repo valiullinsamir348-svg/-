@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Menu, Plus } from 'lucide-react';
+import { Check, ChevronDown, HelpCircle, Menu, Plus } from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -68,6 +68,7 @@ export default function App() {
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
 
   const [newModalOpen, setNewModalOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -521,11 +522,82 @@ export default function App() {
             >
               <div className="h-1 theme-top-stripe w-full" aria-hidden="true" />
               <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-6 py-4">
-                <h2 className="text-[16px] font-semibold text-[#141923]">Новая заявка на журнал</h2>
-                <p className="mt-0.5 text-[13px] text-[#5B6472]">
-                  Заполните поля со звёздочкой и подтвердите согласие на обработку персональных
-                  данных
-                </p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-[16px] font-semibold text-[#141923]">
+                      Новая заявка на журнал
+                    </h2>
+                    <p className="mt-0.5 text-[13px] text-[#5B6472]">
+                      Заполните поля со звёздочкой и подтвердите согласие на обработку персональных
+                      данных
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setGuideOpen((prev) => !prev)}
+                    aria-expanded={guideOpen}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-white px-3 py-1.5 text-[13px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]/60 transition-colors whitespace-nowrap"
+                  >
+                    <HelpCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    Как заполнить заявку
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${guideOpen ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+
+                {guideOpen && (
+                  <div className="mt-3.5 rounded-lg border border-[var(--border-subtle)] bg-white p-4 text-[13px] text-[#3D4655]">
+                    <p className="font-semibold text-[#141923] mb-2">
+                      Короткая памятка для учителей ЧОУ СОШ № 19
+                    </p>
+                    <ul className="space-y-1.5">
+                      <li className="flex items-start gap-2">
+                        <Check
+                          className="h-4 w-4 shrink-0 mt-0.5 text-[#059669]"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          Укажите <strong>ФИО</strong>, <strong>дату рождения</strong> и{' '}
+                          <strong>почту с образовательного портала</strong> (обязательно).
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <Check
+                          className="h-4 w-4 shrink-0 mt-0.5 text-[#059669]"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          В поле <strong>VK ID</strong> укажите только ВКонтакте (например,{' '}
+                          <span className="font-mono text-[12px]">id123456789</span> или ссылку на
+                          страницу).
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <Check
+                          className="h-4 w-4 shrink-0 mt-0.5 text-[#059669]"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          Выберите или введите <strong>класс</strong> (например, 5А, 7Г, 10-ФМ),{' '}
+                          <strong>предмет</strong> и <strong>учебный период</strong>; при
+                          необходимости отметьте галочкой классное руководство.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <Check
+                          className="h-4 w-4 shrink-0 mt-0.5 text-[#059669]"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          Поставьте галочку <strong>согласия на обработку данных</strong> и нажмите
+                          «Отправить заявку» — статус сразу появится ниже.
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+                )}
               </div>
               <div className="p-6">
                 <RequestForm

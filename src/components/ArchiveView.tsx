@@ -183,7 +183,7 @@ export function ArchiveView({ requests, onOpenRequest }: ArchiveViewProps) {
                       </div>
                       <div className="text-[12px] text-[#6B7280] break-all">
                         Логин: {req.ownerEmail}
-                        {req.contact ? ` · Контакт: ${req.contact}` : ''}
+                        {req.contact ? ` · VK ID: ${req.contact}` : ''}
                       </div>
                       <div className="text-[12px] text-[#6B7280]">
                         {REQUEST_TYPE_LABELS[req.type]}

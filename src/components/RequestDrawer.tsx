@@ -9,7 +9,13 @@ import type {
   RequestStatus,
   UserRole,
 } from '../types/journal';
-import { formatBirthDate, formatChatReply, formatShortDate, isValidUrl } from '../utils/journalLogic';
+import {
+  formatBirthDate,
+  formatChatReply,
+  formatShortDate,
+  isValidUrl,
+  normalizeVkUrl,
+} from '../utils/journalLogic';
 import { StatusText } from './StatusText';
 
 interface RequestDrawerProps {
@@ -286,8 +292,29 @@ export function RequestDrawer({
                 <dd className="text-[#3D4655] break-all">{request.ownerEmail}</dd>
               </div>
               <div>
-                <dt className="text-[12px] text-[#6B7280]">Контакт для связи</dt>
-                <dd className="text-[#141923]">{request.contact || 'Не указан'}</dd>
+                <dt className="text-[12px] text-[#6B7280]">VK ID</dt>
+                <dd className="text-[#141923] break-all">
+                  {request.contact ? (
+                    (() => {
+                      const vkUrl = normalizeVkUrl(request.contact);
+                      return vkUrl ? (
+                        <a
+                          href={vkUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)] hover:underline"
+                        >
+                          {request.contact}
+                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        </a>
+                      ) : (
+                        request.contact
+                      );
+                    })()
+                  ) : (
+                    'Не указан'
+                  )}
+                </dd>
               </div>
               <div>
                 <dt className="text-[12px] text-[#6B7280]">Класс</dt>

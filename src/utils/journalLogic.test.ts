@@ -11,6 +11,7 @@ import {
   isValidBirthDate,
   isValidEmail,
   isValidUrl,
+  normalizeVkUrl,
   validateNewAdmin,
   validateNewRequest,
 } from './journalLogic';
@@ -197,13 +198,14 @@ test('computeStats and computeAdminStats aggregate accurately', () => {
   assert.equal(admins[0].rejected, 1);
 });
 
-test('formatChatReply includes portal email and homeroom class', () => {
+test('formatChatReply includes portal email, VK ID, and homeroom class', () => {
   const reply = formatChatReply(TEST_REQUESTS[0]);
   assert.match(reply, /teacher1@edu\.example\.test/);
+  assert.match(reply, /VK ID: @t1/);
   assert.match(reply, /Классное руководство: 8Б/);
 });
 
-test('helpers validate email, birth date, URL, and format CSV', () => {
+test('helpers validate email, birth date, URL, VK ID, and format CSV', () => {
   assert.equal(isValidEmail('user@edu.ru'), true);
   assert.equal(isValidEmail('user'), false);
   assert.equal(isValidBirthDate('1995-03-20'), true);
@@ -211,10 +213,16 @@ test('helpers validate email, birth date, URL, and format CSV', () => {
   assert.equal(formatBirthDate('1995-03-20'), '20.03.1995');
   assert.equal(isValidUrl('https://example.com'), true);
   assert.equal(isValidUrl('javascript:void(0)'), false);
+  assert.equal(normalizeVkUrl('id123456789'), 'https://vk.com/id123456789');
+  assert.equal(normalizeVkUrl('123456789'), 'https://vk.com/id123456789');
+  assert.equal(normalizeVkUrl('@teacher_19'), 'https://vk.com/teacher_19');
+  assert.equal(normalizeVkUrl('https://vk.ru/id9988'), 'https://vk.com/id9988');
+  assert.equal(normalizeVkUrl('javascript:alert(1)'), null);
 
   const csv = exportRequestsToCsv([TEST_REQUESTS[0]]);
   assert.match(csv, /"Дата рождения"/);
   assert.match(csv, /"Почта обр\. портала"/);
+  assert.match(csv, /"VK ID"/);
   assert.match(csv, /"Классное руководство"/);
   assert.match(csv, /"Согласие на ОПД"/);
   assert.match(csv, /"14\.05\.1990"/);

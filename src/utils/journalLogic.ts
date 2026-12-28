@@ -251,8 +251,24 @@ export function computeAdminStats(
     .sort((a, b) => b.issued - a.issued || b.inProgress - a.inProgress);
 }
 
+export function normalizeVkUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const fromUrl = trimmed.match(
+    /^(?:https?:\/\/)?(?:www\.|m\.)?vk\.(?:com|ru)\/([a-zA-Z0-9._]{2,64})\/?$/i,
+  );
+  if (fromUrl) {
+    return `https://vk.com/${fromUrl[1]}`;
+  }
+  const handle = trimmed.replace(/^@/, '');
+  if (/^(?:id\d+|\d{3,15}|[a-zA-Z][a-zA-Z0-9._]{1,63})$/.test(handle)) {
+    const slug = /^\d+$/.test(handle) ? `id${handle}` : handle;
+    return `https://vk.com/${slug}`;
+  }
+  return null;
+}
+
 export function formatChatReply(req: JournalRequest): string {
-  const contactPart = req.contact ? ` (${req.contact})` : '';
   const header =
     req.status === 'issued'
       ? `Журнал выдан · ${req.displayCode}`
@@ -262,11 +278,14 @@ export function formatChatReply(req: JournalRequest): string {
 
   const lines = [
     header,
-    `ФИО: ${req.fullName}${contactPart}`,
+    `ФИО: ${req.fullName}`,
     `Почта обр. портала: ${req.portalEmail}`,
     `Класс и предмет: ${req.gradeClass} — ${req.subject} (${req.period})`,
   ];
 
+  if (req.contact.trim()) {
+    lines.push(`VK ID: ${req.contact.trim()}`);
+  }
   if (req.hasHomeroom && req.homeroomClass) {
     lines.push(`Классное руководство: ${req.homeroomClass}`);
   }
@@ -320,7 +339,7 @@ export function exportRequestsToCsv(requests: JournalRequest[]): string {
     'ФИО',
     'Дата рождения',
     'Почта обр. портала',
-    'Контакт',
+    'VK ID',
     'Класс',
     'Классное руководство',
     'Предмет',

@@ -55,8 +55,25 @@ import {
 } from './utils/schools';
 import { applyTheme, loadTheme, type ThemeId } from './utils/theme';
 
+const ADMIN_ENTRY_KEY = 'sosh19_admin_entry';
+
+function detectAdminEntry(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('admin') === '1') {
+      window.sessionStorage.setItem(ADMIN_ENTRY_KEY, '1');
+      return true;
+    }
+    return window.sessionStorage.getItem(ADMIN_ENTRY_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [theme, setTheme] = useState<ThemeId>(() => loadTheme());
+  const [isAdminEntry] = useState<boolean>(() => detectAdminEntry());
   const [activeSchoolId, setActiveSchoolId] = useState<SchoolId>(() => loadActiveSchoolId());
   const [schools, setSchools] = useState<Record<SchoolId, SchoolProfile>>(() =>
     loadCachedSchoolProfiles(),
@@ -587,14 +604,15 @@ export default function App() {
         </header>
 
         <main className="flex-1 px-4 sm:px-8 py-6 max-w-[1320px] w-full mx-auto">
-          {!user.emailVerified && (
+          {!user.emailVerified && (isDirectorEmail(user.email) || isAdminEntry) && (
             <div
               role="status"
               className="mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-[#F59E0B]/40 bg-[#FFFBEB] px-4 py-3 text-[13px] text-[#92400E]"
             >
               <p className="leading-snug">
-                Подтвердите вашу почту <strong>{user.email}</strong> по ссылке из письма. Для
-                директора и администрации права доступа включаются только после подтверждения.
+                Подтвердите почту <strong>{user.email}</strong> по ссылке из письма (проверьте
+                папку «Спам»), чтобы открыть панель{' '}
+                {isDirectorEmail(user.email) ? 'директора' : 'администрации'}.
               </p>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button

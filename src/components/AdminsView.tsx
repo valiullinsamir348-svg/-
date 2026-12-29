@@ -40,16 +40,15 @@ export function AdminsView({
   const [schoolBadge, setSchoolBadge] = useState(schoolProfile.badge);
   const [savingSchool, setSavingSchool] = useState(false);
   const [schoolError, setSchoolError] = useState('');
-  const [copiedSchoolId, setCopiedSchoolId] = useState<SchoolId | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const handleCopySchoolLink = async (id: SchoolId) => {
-    const url = getSchoolShareUrl(id);
+  const handleCopyLink = async (key: string, url: string) => {
     try {
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(url);
-        setCopiedSchoolId(id);
+        setCopiedKey(key);
         window.setTimeout(() => {
-          setCopiedSchoolId((prev) => (prev === id ? null : prev));
+          setCopiedKey((prev) => (prev === key ? null : prev));
         }, 2000);
       }
     } catch {
@@ -146,12 +145,14 @@ export function AdminsView({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {SCHOOL_IDS.map((id) => {
             const school = schools[id];
-            const url = getSchoolShareUrl(id);
-            const copied = copiedSchoolId === id;
+            const teacherUrl = getSchoolShareUrl(id);
+            const adminUrl = `${teacherUrl}&admin=1`;
+            const copiedTeacher = copiedKey === `${id}_teacher`;
+            const copiedAdmin = copiedKey === `${id}_admin`;
             return (
               <div
                 key={id}
-                className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3"
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-3 space-y-2.5"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
@@ -161,30 +162,60 @@ export function AdminsView({
                   >
                     {school.badge}
                   </span>
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-semibold text-[#141923] truncate">
-                      {school.name}
-                    </p>
-                    <p className="font-mono text-[12px] text-[#5B6472] truncate">{url}</p>
-                  </div>
+                  <p className="text-[13px] font-semibold text-[#141923] truncate">
+                    {school.name}
+                  </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleCopySchoolLink(id)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#D8DCE5] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#141923] hover:bg-[#F3F4F6] shrink-0 whitespace-nowrap"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
-                      Скопировано
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      Копировать
-                    </>
-                  )}
-                </button>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium text-[#5B6472]">Для учителей</p>
+                    <p className="font-mono text-[11px] text-[#3D4655] truncate">{teacherUrl}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyLink(`${id}_teacher`, teacherUrl)}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#D8DCE5] bg-white px-2.5 py-1 text-[11px] font-medium text-[#141923] hover:bg-[#F3F4F6] shrink-0 whitespace-nowrap"
+                  >
+                    {copiedTeacher ? (
+                      <>
+                        <Check className="h-3 w-3 text-[#059669]" aria-hidden="true" />
+                        Скопировано
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                        Копировать
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium text-[#5B6472]">
+                      Для первого входа администрации
+                    </p>
+                    <p className="font-mono text-[11px] text-[#3D4655] truncate">{adminUrl}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyLink(`${id}_admin`, adminUrl)}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#D8DCE5] bg-white px-2.5 py-1 text-[11px] font-medium text-[#141923] hover:bg-[#F3F4F6] shrink-0 whitespace-nowrap"
+                  >
+                    {copiedAdmin ? (
+                      <>
+                        <Check className="h-3 w-3 text-[#059669]" aria-hidden="true" />
+                        Скопировано
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                        Копировать
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             );
           })}

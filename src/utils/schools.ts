@@ -48,7 +48,7 @@ export function parseSchoolFromSearch(search: string): SchoolId | null {
 export function getSchoolShareUrl(schoolId: SchoolId): string {
   const code = schoolId === 'school2' ? '34' : '19';
   if (typeof window === 'undefined') return `/?school=${code}`;
-  return `${window.location.origin}/?school=${code}`;
+  return `${window.location.origin}${window.location.pathname}?school=${code}`;
 }
 
 export function loadActiveSchoolId(): SchoolId {

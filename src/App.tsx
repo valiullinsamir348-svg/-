@@ -77,6 +77,8 @@ export default function App() {
   const [admins, setAdmins] = useState<AdminMember[]>([]);
   const [adminsLoading, setAdminsLoading] = useState(true);
   const [dataError, setDataError] = useState('');
+  const [roleError, setRoleError] = useState('');
+  const [roleCheckTick, setRoleCheckTick] = useState(0);
 
   const [activeSection, setActiveSection] = useState<ViewSection>('my_requests');
   const [layout, setLayout] = useState<QueueLayout>('table');
@@ -146,6 +148,7 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !user) return;
     let cancelled = false;
+    setRoleError('');
     void checkIsAdminUser(user, activeSchoolId)
       .then((isAdminUser) => {
         if (cancelled) return;
@@ -156,15 +159,22 @@ export default function App() {
           return prev;
         });
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (cancelled) return;
+        const raw = err instanceof Error ? err.message : String(err);
+        const hint = raw.includes('permission-denied')
+          ? 'permission-denied'
+          : raw.includes('unavailable') || raw.includes('offline')
+            ? 'нет связи с базой'
+            : 'ошибка проверки';
+        setRoleError(`Не удалось проверить права администратора (${hint}).`);
         setRoleState({ schoolId: activeSchoolId, role: 'teacher' });
         setActiveSection('my_requests');
       });
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, activeSchoolId]);
+  }, [authReady, user, activeSchoolId, roleCheckTick]);
 
   const roleReady = isDirector || roleState.schoolId === activeSchoolId;
   const role: UserRole = isDirector
@@ -608,6 +618,22 @@ export default function App() {
           )}
 
           <p className="mb-5 text-[14px] text-[#5B6472]">{currentHeading.subtitle}</p>
+
+          {roleError && (
+            <div
+              role="alert"
+              className="mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-md border border-[#B91C1C]/30 bg-[#FEF2F2] px-4 py-3 text-[13px] text-[#991B1B]"
+            >
+              <span>{roleError}</span>
+              <button
+                type="button"
+                onClick={() => setRoleCheckTick((n) => n + 1)}
+                className="rounded-md border border-[#B91C1C]/30 bg-white px-3 py-1.5 text-[12px] font-medium text-[#991B1B] hover:bg-[#FEE2E2] whitespace-nowrap shrink-0"
+              >
+                Проверить доступ снова
+              </button>
+            </div>
+          )}
 
           {dataError && (
             <p

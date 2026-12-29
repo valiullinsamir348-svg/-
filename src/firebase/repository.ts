@@ -159,29 +159,67 @@ export async function saveSchoolProfile(
   }
 }
 
+async function readOwnAdminAccess(email: string, schoolId: SchoolId): Promise<boolean> {
+  const scopedKey = schoolAdminDocKey(schoolId, email);
+  const legacyKey = emailToDocKey(email);
+
+  const scopedSnap = await getDoc(doc(db, 'admins', scopedKey));
+  if (scopedSnap.exists()) {
+    const assignedSchool = normalizeSchoolId(
+      (scopedSnap.data() as Record<string, unknown>).schoolId,
+    );
+    return assignedSchool === schoolId;
+  }
+
+  const legacySnap = await getDoc(doc(db, 'admins', legacyKey));
+  if (!legacySnap.exists()) return false;
+  const assignedSchool = normalizeSchoolId(
+    (legacySnap.data() as Record<string, unknown>).schoolId,
+  );
+  return assignedSchool === schoolId;
+}
+
 export async function checkIsAdminUser(user: User, schoolId: SchoolId): Promise<boolean> {
   const email = user.email?.trim().toLowerCase() ?? '';
-  if (!email || !user.emailVerified) return false;
+  if (!email) return false;
+
+  // Refresh the ID token when emailVerified is true locally but the cached JWT claim is stale.
+  if (!user.emailVerified) {
+    try {
+      await user.reload();
+    } catch {
+      // Ignore reload failures (e.g. offline); proceed with current state.
+    }
+  }
+  if (!user.emailVerified) return false;
+
+  try {
+    const tokenResult = await user.getIdTokenResult();
+    if (tokenResult.claims.email_verified !== true) {
+      await user.getIdToken(true);
+    }
+  } catch {
+    // Proceed and let Firestore check the token directly.
+  }
+
   if (isDirectorEmail(email)) return true;
 
   const scopedKey = schoolAdminDocKey(schoolId, email);
-  const legacyKey = emailToDocKey(email);
   try {
-    const scopedSnap = await getDoc(doc(db, 'admins', scopedKey));
-    if (scopedSnap.exists()) {
-      const assignedSchool = normalizeSchoolId(
-        (scopedSnap.data() as Record<string, unknown>).schoolId,
-      );
-      return assignedSchool === schoolId;
-    }
-
-    const legacySnap = await getDoc(doc(db, 'admins', legacyKey));
-    if (!legacySnap.exists()) return false;
-    const assignedSchool = normalizeSchoolId(
-      (legacySnap.data() as Record<string, unknown>).schoolId,
-    );
-    return assignedSchool === schoolId;
+    return await readOwnAdminAccess(email, schoolId);
   } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+    if (code === 'permission-denied') {
+      try {
+        await user.getIdToken(true);
+        return await readOwnAdminAccess(email, schoolId);
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.GET, `admins/${scopedKey}`);
+      }
+    }
     handleFirestoreError(error, OperationType.GET, `admins/${scopedKey}`);
   }
 }

@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Check, ChevronDown, Copy, ExternalLink, Trash2, X } from 'lucide-react';
-import { REQUEST_TYPE_LABELS, STATUS_LABELS, STATUS_ORDER } from '../data/constants';
+import {
+  ADMIN_NOTE_TEMPLATES,
+  REQUEST_TYPE_LABELS,
+  STATUS_LABELS,
+  STATUS_ORDER,
+} from '../data/constants';
 import { subscribeRequestHistory } from '../firebase/repository';
 import type {
   AdminMember,
@@ -12,6 +17,7 @@ import type {
 import {
   formatBirthDate,
   formatChatReply,
+  formatJournalCreationData,
   formatShortDate,
   isValidUrl,
   normalizeVkUrl,
@@ -54,6 +60,7 @@ export function RequestDrawer({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedData, setCopiedData] = useState(false);
   const [showCopyPreview, setShowCopyPreview] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -67,6 +74,7 @@ export function RequestDrawer({
       setFormError('');
       setSavedNotice(false);
       setCopied(false);
+      setCopiedData(false);
       setShowCopyPreview(false);
       setConfirmDelete(false);
     }
@@ -175,6 +183,21 @@ export function RequestDrawer({
     } catch {
       setShowCopyPreview(true);
       setCopied(false);
+    }
+  };
+
+  const handleCopyData = async () => {
+    const dataText = formatJournalCreationData(request);
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(dataText);
+        setCopiedData(true);
+        window.setTimeout(() => setCopiedData(false), 2500);
+      } else {
+        setFormError('Буфер обмена недоступен в этом браузере — выделите данные вручную.');
+      }
+    } catch {
+      setFormError('Не удалось скопировать данные — выделите текст вручную.');
     }
   };
 
@@ -520,6 +543,27 @@ export function RequestDrawer({
                   }
                   className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-2 text-[13px] text-[#141923] placeholder:text-[#8A93A2] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
                 />
+                <div className="mt-2">
+                  <p className="text-[11px] font-medium text-[#6B7280] mb-1.5">Быстрые шаблоны:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ADMIN_NOTE_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.label}
+                        type="button"
+                        onClick={() => {
+                          setAdminNote(tpl.text);
+                          if (tpl.suggestStatus) {
+                            setStatus(tpl.suggestStatus);
+                          }
+                          setFormError('');
+                        }}
+                        className="rounded-md border border-[#D8DCE5] bg-[#F8FAFC] px-2.5 py-1 text-[12px] text-[#3D4655] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)]/50 hover:text-[var(--accent-primary)] transition-colors"
+                      >
+                        {tpl.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               {formError && (
@@ -536,6 +580,23 @@ export function RequestDrawer({
                   className="rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-[13px] font-medium text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-60 whitespace-nowrap transition-colors"
                 >
                   {saving ? 'Сохраняем...' : 'Сохранить изменения'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyData()}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#D8DCE5] bg-white px-3.5 py-2 text-[13px] font-medium text-[#141923] hover:bg-[#F3F4F6] whitespace-nowrap"
+                >
+                  {copiedData ? (
+                    <>
+                      <Check className="h-4 w-4 text-[#15803D]" aria-hidden="true" />
+                      Данные скопированы
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4" aria-hidden="true" />
+                      Копировать данные
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"

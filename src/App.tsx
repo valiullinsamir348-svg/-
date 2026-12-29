@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronDown, HelpCircle, Menu, Plus } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUp, Check, ChevronDown, HelpCircle, Menu, Plus } from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -90,7 +90,10 @@ export default function App() {
   const [verifying, setVerifying] = useState(false);
 
   const [requests, setRequests] = useState<JournalRequest[]>([]);
+  const [allDirectorRequests, setAllDirectorRequests] = useState<JournalRequest[]>([]);
   const [requestsLoading, setRequestsLoading] = useState(true);
+  const requestFormRef = useRef<HTMLElement | null>(null);
+  const myRequestsRef = useRef<HTMLDivElement | null>(null);
   const [admins, setAdmins] = useState<AdminMember[]>([]);
   const [adminsLoading, setAdminsLoading] = useState(true);
   const [dataError, setDataError] = useState('');
@@ -139,6 +142,7 @@ export default function App() {
       if (!currentUser) {
         setRoleState({ schoolId: null, role: 'teacher' });
         setRequests([]);
+        setAllDirectorRequests([]);
         setAdmins([]);
         setRequestsLoading(false);
         setAdminsLoading(false);
@@ -205,6 +209,9 @@ export default function App() {
     if (!authReady || !uid || !roleReady) return;
     setRequestsLoading(true);
     setDataError('');
+    if (!isDirector) {
+      setAllDirectorRequests([]);
+    }
     const unsub = subscribeRequests(
       uid,
       activeSchoolId,
@@ -218,6 +225,7 @@ export default function App() {
         setRequestsLoading(false);
         setDataError('Не удалось загрузить заявки. Проверьте доступ или обновите страницу.');
       },
+      isDirector ? (allItems) => setAllDirectorRequests(allItems) : undefined,
     );
     return unsub;
   }, [authReady, uid, activeSchoolId, roleReady, isAdmin, isDirector]);
@@ -409,8 +417,15 @@ export default function App() {
     if (!user) return;
     const created = await createJournalRequest(input, activeSchoolId, user);
     setStatusFilter('all');
+    setGradeFilter('all');
+    setSubjectFilter('all');
     setQuery('');
     showToast(`Заявка ${created.displayCode} отправлена`);
+    if (activeSection === 'my_requests') {
+      window.setTimeout(() => {
+        myRequestsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 150);
+    }
   };
 
   const handleQuickTake = async (req: JournalRequest) => {
@@ -664,8 +679,9 @@ export default function App() {
 
           {activeSection === 'my_requests' && (
             <section
+              ref={requestFormRef}
               aria-label="Форма подачи заявки на журнал"
-              className="mb-8 rounded-xl border border-[var(--border-subtle)] bg-white overflow-hidden shadow-xs"
+              className="mb-8 scroll-mt-20 rounded-xl border border-[var(--border-subtle)] bg-white overflow-hidden shadow-xs"
             >
               <div className="h-1 theme-top-stripe w-full" aria-hidden="true" />
               <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-6 py-4">
@@ -773,11 +789,26 @@ export default function App() {
           )}
 
           {(activeSection === 'queue' || activeSection === 'my_requests') && (
-            <div className={activeSection === 'my_requests' ? 'space-y-4' : undefined}>
+            <div
+              ref={activeSection === 'my_requests' ? myRequestsRef : undefined}
+              className={activeSection === 'my_requests' ? 'scroll-mt-20 space-y-4' : undefined}
+            >
               {activeSection === 'my_requests' && (
-                <h2 className="text-[16px] font-semibold text-[#141923]">
-                  Мои отправленные заявки
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-[16px] font-semibold text-[#141923]">
+                    Мои отправленные заявки
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      requestFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[13px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]/50 transition-colors whitespace-nowrap"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    Подать ещё одну заявку
+                  </button>
+                </div>
               )}
               <QueueView
                 requests={filteredRequests}
@@ -810,6 +841,11 @@ export default function App() {
               schoolSlug={schoolSlug(activeSchoolId)}
               requests={requests}
               onOpenRequest={(req) => setSelectedRequestId(req.id)}
+              isDirector={isDirector}
+              allDirectorRequests={allDirectorRequests}
+              schools={schools}
+              activeSchoolId={activeSchoolId}
+              onChangeSchool={handleChangeSchool}
             />
           )}
 

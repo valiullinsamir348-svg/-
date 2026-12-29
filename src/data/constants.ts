@@ -62,3 +62,37 @@ export const POSITION_SUGGESTIONS: string[] = [
   'Администратор по журналам',
   'Куратор',
 ];
+
+export interface AdminNoteTemplate {
+  label: string;
+  text: string;
+  suggestStatus?: RequestStatus;
+}
+
+export const ADMIN_NOTE_TEMPLATES: AdminNoteTemplate[] = [
+  {
+    label: 'Неверная почта портала',
+    text: 'Неверная почта образовательного портала — проверьте и отправьте заявку снова.',
+    suggestStatus: 'rejected',
+  },
+  {
+    label: 'Журнал уже выдан',
+    text: 'Журнал по этому классу и предмету уже выдан ранее.',
+    suggestStatus: 'rejected',
+  },
+  {
+    label: 'Уточните период',
+    text: 'Уточните учебный период и класс.',
+    suggestStatus: 'rejected',
+  },
+  {
+    label: 'Нет кл. руководства',
+    text: 'Отсутствует классное руководство — уточните данные в заявке.',
+  },
+  {
+    label: 'Доступ восстановлен',
+    text: 'Доступ к журналу восстановлен, проверьте вход по почте портала.',
+    suggestStatus: 'issued',
+  },
+];
+

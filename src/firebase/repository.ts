@@ -297,6 +297,7 @@ export function subscribeRequests(
   isDirector: boolean,
   onData: (items: JournalRequest[]) => void,
   onError: (err: unknown) => void,
+  onAllData?: (allItems: JournalRequest[]) => void,
 ): Unsubscribe {
   const path = 'requests';
   const q = isDirector
@@ -308,10 +309,14 @@ export function subscribeRequests(
   return onSnapshot(
     q,
     (snapshot) => {
-      const items = snapshot.docs
-        .map((d) => mapRequestDoc(d.id, d.data() as Record<string, unknown>))
-        .filter((r) => r.schoolId === schoolId);
-      items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const allItems = snapshot.docs.map((d) =>
+        mapRequestDoc(d.id, d.data() as Record<string, unknown>),
+      );
+      allItems.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      if (isDirector && onAllData) {
+        onAllData(allItems);
+      }
+      const items = allItems.filter((r) => r.schoolId === schoolId);
       onData(items);
     },
     (error) => {

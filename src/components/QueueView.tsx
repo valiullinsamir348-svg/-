@@ -19,7 +19,12 @@ import type {
   RequestStatus,
   UserRole,
 } from '../types/journal';
-import { formatBirthDate, formatShortDate, normalizeVkUrl } from '../utils/journalLogic';
+import {
+  formatBirthDate,
+  formatJournalCreationData,
+  formatShortDate,
+  normalizeVkUrl,
+} from '../utils/journalLogic';
 import { StatusText } from './StatusText';
 
 interface QueueViewProps {
@@ -71,6 +76,7 @@ export function QueueView({
 }: QueueViewProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copiedEmailId, setCopiedEmailId] = useState<string | null>(null);
+  const [copiedDataId, setCopiedDataId] = useState<string | null>(null);
 
   const gradeOptions = useMemo(
     () => Array.from(new Set(allRequests.map((r) => r.gradeClass))).sort((a, b) => a.localeCompare(b, 'ru')),
@@ -107,6 +113,20 @@ export function QueueView({
       }
     } catch {
       // Clipboard unavailable — user can still select text directly.
+    }
+  };
+
+  const handleCopyData = async (req: JournalRequest) => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(formatJournalCreationData(req));
+        setCopiedDataId(req.id);
+        window.setTimeout(() => {
+          setCopiedDataId((prev) => (prev === req.id ? null : prev));
+        }, 2000);
+      }
+    } catch {
+      // Clipboard unavailable — user can still open details drawer.
     }
   };
 
@@ -433,6 +453,28 @@ export function QueueView({
                             Выполнено
                           </span>
                         )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleCopyData(req);
+                          }}
+                          title="Скопировать все данные для создания журнала"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[#D8DCE5] bg-white px-3 py-2 text-[13px] font-medium text-[#141923] hover:bg-[#F3F4F6] transition-colors whitespace-nowrap"
+                          aria-label={`Скопировать данные заявки ${req.displayCode}`}
+                        >
+                          {copiedDataId === req.id ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-[#15803D]" aria-hidden="true" />
+                              Скопировано
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              Данные
+                            </>
+                          )}
+                        </button>
                         <button
                           type="button"
                           onClick={() => onOpenRequest(req)}
@@ -804,14 +846,40 @@ export function QueueView({
                                 {req.assignee || 'Не назначен'}
                               </span>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => onOpenRequest(req)}
-                              className="text-[12px] font-medium text-[#1D4ED8] hover:underline px-1 py-0.5 whitespace-nowrap"
-                              aria-label={`Открыть заявку ${req.displayCode}`}
-                            >
-                              Подробнее
-                            </button>
+                            <div className="flex items-center gap-1.5 ml-auto">
+                              {role === 'admin' && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleCopyData(req);
+                                  }}
+                                  title="Скопировать данные для создания журнала"
+                                  aria-label={`Скопировать данные заявки ${req.displayCode}`}
+                                  className="inline-flex items-center gap-1 rounded border border-[#D8DCE5] bg-white px-2 py-1 text-[12px] font-medium text-[#3D4655] hover:bg-[#F3F4F6] whitespace-nowrap"
+                                >
+                                  {copiedDataId === req.id ? (
+                                    <>
+                                      <Check className="h-3 w-3 text-[#15803D]" aria-hidden="true" />
+                                      Готово
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="h-3 w-3" aria-hidden="true" />
+                                      Данные
+                                    </>
+                                  )}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onOpenRequest(req)}
+                                className="text-[12px] font-medium text-[#1D4ED8] hover:underline px-1 py-0.5 whitespace-nowrap"
+                                aria-label={`Открыть заявку ${req.displayCode}`}
+                              >
+                                Подробнее
+                              </button>
+                            </div>
                           </div>
                         </article>
                       );

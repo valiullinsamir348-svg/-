@@ -1,24 +1,49 @@
 import { useMemo, useState } from 'react';
-import { Download, ExternalLink, Search } from 'lucide-react';
+import { ArrowRight, Download, ExternalLink, Search } from 'lucide-react';
 import { REQUEST_TYPE_LABELS } from '../data/constants';
 import type { JournalRequest } from '../types/journal';
 import {
   computeAdminStats,
+  computeSchoolOverview,
   exportRequestsToCsv,
   formatBirthDate,
   formatShortDate,
 } from '../utils/journalLogic';
+import { SCHOOL_IDS, type SchoolId, type SchoolProfile } from '../utils/schools';
 import { StatusText } from './StatusText';
 
 interface ArchiveViewProps {
   schoolSlug: string;
   requests: JournalRequest[];
   onOpenRequest: (request: JournalRequest) => void;
+  isDirector?: boolean;
+  allDirectorRequests?: JournalRequest[];
+  schools?: Record<SchoolId, SchoolProfile>;
+  activeSchoolId?: SchoolId;
+  onChangeSchool?: (id: SchoolId) => void;
 }
 
-export function ArchiveView({ schoolSlug, requests, onOpenRequest }: ArchiveViewProps) {
+export function ArchiveView({
+  schoolSlug,
+  requests,
+  onOpenRequest,
+  isDirector = false,
+  allDirectorRequests = [],
+  schools,
+  activeSchoolId,
+  onChangeSchool,
+}: ArchiveViewProps) {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'all_closed' | 'issued' | 'rejected'>('all_closed');
+
+  const schoolOverviews = useMemo(() => {
+    if (!isDirector || !schools) return [];
+    const nowMs = Date.now();
+    return SCHOOL_IDS.map((id) => ({
+      school: schools[id],
+      overview: computeSchoolOverview(allDirectorRequests, id, nowMs),
+    }));
+  }, [isDirector, schools, allDirectorRequests]);
 
   const closedRequests = useMemo(() => {
     const q = query.trim().toLocaleLowerCase('ru-RU');
@@ -53,6 +78,137 @@ export function ArchiveView({ schoolSlug, requests, onOpenRequest }: ArchiveView
 
   return (
     <div className="space-y-6">
+      {isDirector && schoolOverviews.length > 0 && (
+        <section
+          aria-label="Сводка по обеим школам"
+          className="rounded-xl border border-[var(--border-subtle)] bg-white overflow-hidden shadow-xs"
+        >
+          <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-5 py-3.5">
+            <h2 className="text-[15px] font-semibold text-[#141923]">Сводка по обеим школам</h2>
+            <p className="text-[13px] text-[#5B6472]">
+              Оперативная картина по заявкам сразу для двух школ — данные обновляются в реальном времени
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)]">
+            {schoolOverviews.map(({ school, overview }) => {
+              const isCurrent = activeSchoolId === school.id;
+              const isSchool34 = school.id === 'school2';
+              return (
+                <div key={school.id} className="p-5 flex flex-col gap-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md font-mono text-[13px] font-bold text-white ${
+                          isSchool34 ? 'bg-[#047857]' : 'bg-[#3730A3]'
+                        }`}
+                      >
+                        {school.badge}
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="text-[15px] font-semibold text-[#141923] truncate">
+                          {school.name}
+                        </h3>
+                        <p className="text-[12px] text-[#6B7280]">
+                          Всего заявок: <span className="font-mono font-medium text-[#141923] tabular-nums">{overview.total}</span>
+                        </p>
+                      </div>
+                    </div>
+                    {isCurrent ? (
+                      <span className="shrink-0 rounded-md bg-[var(--bg-surface-muted)] border border-[var(--border-subtle)] px-2.5 py-1 text-[12px] font-medium text-[#5B6472]">
+                        Открыта
+                      </span>
+                    ) : (
+                      onChangeSchool && (
+                        <button
+                          type="button"
+                          onClick={() => onChangeSchool(school.id)}
+                          className="shrink-0 inline-flex items-center gap-1 rounded-md border border-[#D8DCE5] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#1D4ED8] hover:bg-[#EEF2FF] transition-colors whitespace-nowrap"
+                        >
+                          Перейти
+                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )
+                    )}
+                  </div>
+
+                  <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[12px]">
+                    <div className="rounded-lg bg-[#F8FAFC] border border-[#ECEEF3] px-3 py-2">
+                      <dt className="text-[#6B7280]">Открыто</dt>
+                      <dd className="mt-0.5 font-mono text-[20px] font-bold tabular-nums text-[#141923]">
+                        {overview.openCount}
+                      </dd>
+                      {overview.urgentOpenCount > 0 && (
+                        <dd className="text-[11px] font-semibold text-[#B91C1C]">
+                          Срочных: {overview.urgentOpenCount}
+                        </dd>
+                      )}
+                    </div>
+                    <div className="rounded-lg bg-[#F8FAFC] border border-[#ECEEF3] px-3 py-2">
+                      <dt className="text-[#6B7280]">Новые</dt>
+                      <dd className="mt-0.5 font-mono text-[20px] font-bold tabular-nums text-[var(--accent-primary)]">
+                        {overview.newCount}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg bg-[#F8FAFC] border border-[#ECEEF3] px-3 py-2">
+                      <dt className="text-[#6B7280]">В работе</dt>
+                      <dd className="mt-0.5 font-mono text-[20px] font-bold tabular-nums text-[#B45309]">
+                        {overview.inProgressCount}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg bg-[#F8FAFC] border border-[#ECEEF3] px-3 py-2">
+                      <dt className="text-[#6B7280]">Выдано</dt>
+                      <dd className="mt-0.5 font-mono text-[20px] font-bold tabular-nums text-[#047857]">
+                        {overview.issuedCount}
+                      </dd>
+                      <dd className="text-[11px] text-[#6B7280]">
+                        За 7 дн.: {overview.issuedThisWeek}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px] pt-1 border-t border-[#ECEEF3]">
+                    <div>
+                      <p className="font-medium text-[#5B6472] mb-1">Топ классов в очереди</p>
+                      {overview.topPendingClasses.length === 0 ? (
+                        <p className="text-[#8A93A2]">Открытых заявок нет</p>
+                      ) : (
+                        <ul className="space-y-0.5 text-[#141923]">
+                          {overview.topPendingClasses.map((item) => (
+                            <li key={item.label} className="flex items-center justify-between gap-2">
+                              <span className="truncate">{item.label}</span>
+                              <span className="font-mono font-semibold text-[#5B6472] tabular-nums">
+                                {item.count}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                    <div>
+                      <p className="font-medium text-[#5B6472] mb-1">Топ предметов в очереди</p>
+                      {overview.topPendingSubjects.length === 0 ? (
+                        <p className="text-[#8A93A2]">Открытых заявок нет</p>
+                      ) : (
+                        <ul className="space-y-0.5 text-[#141923]">
+                          {overview.topPendingSubjects.map((item) => (
+                            <li key={item.label} className="flex items-center justify-between gap-2">
+                              <span className="truncate">{item.label}</span>
+                              <span className="font-mono font-semibold text-[#5B6472] tabular-nums">
+                                {item.count}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       <section className="rounded-xl border border-[var(--border-subtle)] bg-white overflow-hidden shadow-xs">
         <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-5 py-3.5">
           <h2 className="text-[15px] font-semibold text-[#141923]">Нагрузка администрации</h2>

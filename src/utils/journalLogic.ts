@@ -7,6 +7,7 @@ import type {
   RequestFilters,
   RequestStatus,
 } from '../types/journal';
+import { normalizeSchoolId, type SchoolId } from './schools';
 
 export interface FormValidationErrors {
   fullName?: string;
@@ -248,6 +249,46 @@ export function computeAdminStats(
     .sort((a, b) => b.issued - a.issued || b.inProgress - a.inProgress);
 }
 
+export interface SchoolOverview extends PortalStats {
+  schoolId: SchoolId;
+  openCount: number;
+  topPendingClasses: Array<{ label: string; count: number }>;
+  topPendingSubjects: Array<{ label: string; count: number }>;
+}
+
+export function computeSchoolOverview(
+  allRequests: JournalRequest[],
+  schoolId: SchoolId,
+  referenceNowMs = Date.now(),
+): SchoolOverview {
+  const schoolRequests = allRequests.filter((r) => normalizeSchoolId(r.schoolId) === schoolId);
+  const stats = computeStats(schoolRequests, referenceNowMs);
+  const classMap = new Map<string, number>();
+  const subjectMap = new Map<string, number>();
+
+  for (const req of schoolRequests) {
+    if (req.status !== 'new' && req.status !== 'in_progress') continue;
+    const cls = req.gradeClass.trim();
+    const subj = req.subject.trim();
+    if (cls) classMap.set(cls, (classMap.get(cls) ?? 0) + 1);
+    if (subj) subjectMap.set(subj, (subjectMap.get(subj) ?? 0) + 1);
+  }
+
+  const sortTop = (map: Map<string, number>) =>
+    Array.from(map.entries())
+      .map(([label, count]) => ({ label, count }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ru'))
+      .slice(0, 3);
+
+  return {
+    ...stats,
+    schoolId,
+    openCount: stats.newCount + stats.inProgressCount,
+    topPendingClasses: sortTop(classMap),
+    topPendingSubjects: sortTop(subjectMap),
+  };
+}
+
 export function normalizeVkUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -297,6 +338,25 @@ export function formatChatReply(req: JournalRequest): string {
     lines.push(`Ответственный: ${req.assignee}`);
   }
 
+  return lines.join('\n');
+}
+
+export function formatJournalCreationData(req: JournalRequest): string {
+  const lines = [
+    `ФИО: ${req.fullName}`,
+    `Дата рождения: ${formatBirthDate(req.birthDate)}`,
+    `Почта обр. портала: ${req.portalEmail}`,
+    `Класс: ${req.gradeClass}`,
+  ];
+  if (req.hasHomeroom && req.homeroomClass.trim()) {
+    lines.push(`Классное руководство: ${req.homeroomClass.trim()}`);
+  }
+  lines.push(`Предмет: ${req.subject}`);
+  lines.push(`Период: ${req.period}`);
+  lines.push(`Тип запроса: ${REQUEST_TYPE_LABELS[req.type]}`);
+  if (req.contact.trim()) {
+    lines.push(`VK ID: ${req.contact.trim()}`);
+  }
   return lines.join('\n');
 }
 

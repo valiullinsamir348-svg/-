@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeAdminStats,
+  computeSchoolOverview,
   computeStats,
   exportRequestsToCsv,
   filterAndSortRequests,
   findPotentialDuplicates,
   formatBirthDate,
   formatChatReply,
+  formatJournalCreationData,
   isValidBirthDate,
   isValidEmail,
   isValidUrl,
@@ -206,6 +208,43 @@ test('formatChatReply includes portal email, VK ID, and homeroom class', () => {
   assert.match(reply, /teacher1@edu\.example\.test/);
   assert.match(reply, /VK ID: @t1/);
   assert.match(reply, /Классное руководство: 8Б/);
+});
+
+test('formatJournalCreationData outputs structured portal creation fields', () => {
+  const withAll = formatJournalCreationData(TEST_REQUESTS[0]);
+  assert.match(withAll, /ФИО: Тестовый Преподаватель Один/);
+  assert.match(withAll, /Дата рождения: 14\.05\.1990/);
+  assert.match(withAll, /Почта обр\. портала: teacher1@edu\.example\.test/);
+  assert.match(withAll, /Класс: 7Г/);
+  assert.match(withAll, /Классное руководство: 8Б/);
+  assert.match(withAll, /Предмет: История/);
+  assert.match(withAll, /Период: 3 четверть/);
+  assert.match(withAll, /Тип запроса: Новый журнал/);
+  assert.match(withAll, /VK ID: @t1/);
+
+  const minimal = formatJournalCreationData(TEST_REQUESTS[1]);
+  assert.doesNotMatch(minimal, /Классное руководство:/);
+  assert.doesNotMatch(minimal, /VK ID:/);
+});
+
+test('computeSchoolOverview separates metrics and top pending lists per school', () => {
+  const refMs = Date.parse('2026-12-28T00:00:00.000Z');
+  const s19 = computeSchoolOverview(TEST_REQUESTS, 'sosh19', refMs);
+  assert.equal(s19.total, 2);
+  assert.equal(s19.openCount, 1);
+  assert.equal(s19.newCount, 1);
+  assert.equal(s19.urgentOpenCount, 1);
+  assert.equal(s19.issuedCount, 1);
+  assert.equal(s19.issuedThisWeek, 1);
+  assert.deepEqual(s19.topPendingClasses, [{ label: '7Г', count: 1 }]);
+  assert.deepEqual(s19.topPendingSubjects, [{ label: 'История', count: 1 }]);
+
+  const s34 = computeSchoolOverview(TEST_REQUESTS, 'school2', refMs);
+  assert.equal(s34.total, 1);
+  assert.equal(s34.openCount, 0);
+  assert.equal(s34.rejectedCount, 1);
+  assert.deepEqual(s34.topPendingClasses, []);
+  assert.deepEqual(s34.topPendingSubjects, []);
 });
 
 test('helpers validate email, birth date, URL, VK ID, and format CSV', () => {

@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { BookOpen, CheckCircle2, Eye, EyeOff, ShieldCheck, Users } from 'lucide-react';
+import { BookOpen, CheckCircle2, Eye, EyeOff, ShieldCheck, Snowflake, Users } from 'lucide-react';
 import type { SchoolId, SchoolProfile } from '../utils/schools';
 import type { ThemeId } from '../utils/theme';
 import { SchoolSwitcher } from './SchoolSwitcher';
 import { ThemePicker } from './ThemePicker';
+import { WinterGarland, WinterOverlay } from './WinterOverlay';
 
 export type AuthMode = 'login' | 'register' | 'reset';
 
@@ -16,6 +17,8 @@ interface AuthGateProps {
   notice: string;
   theme: ThemeId;
   onChangeTheme: (theme: ThemeId) => void;
+  winterMode: boolean;
+  onToggleWinter: () => void;
   onClearMessages: () => void;
   onLogin: (email: string, password: string) => Promise<void>;
   onRegister: (fullName: string, email: string, password: string) => Promise<void>;
@@ -31,6 +34,8 @@ export function AuthGate({
   notice,
   theme,
   onChangeTheme,
+  winterMode,
+  onToggleWinter,
   onClearMessages,
   onLogin,
   onRegister,
@@ -92,7 +97,13 @@ export function AuthGate({
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[#141923]">
+      {winterMode && <WinterOverlay />}
       <section className="theme-hero-bg relative overflow-hidden text-white px-6 py-10 sm:px-12 lg:px-14 lg:w-[46%] xl:w-[44%] flex flex-col justify-between">
+        {winterMode && (
+          <div className="absolute inset-x-0 top-0 z-20">
+            <WinterGarland tone="dark" />
+          </div>
+        )}
         <div
           className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full opacity-25 blur-3xl bg-[var(--hero-glow)]"
           aria-hidden="true"
@@ -376,8 +387,26 @@ export function AuthGate({
             </div>
           </div>
 
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-white/90 p-5 shadow-xs">
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-white/90 p-5 shadow-xs space-y-3">
             <ThemePicker theme={theme} onChange={onChangeTheme} variant="light" />
+            <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#3D4655]">
+                <Snowflake className="h-3.5 w-3.5 text-[#3B82F6]" aria-hidden="true" />
+                Зимняя атмосфера (снег и гирлянда)
+              </span>
+              <button
+                type="button"
+                onClick={onToggleWinter}
+                aria-pressed={winterMode}
+                className={`rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors whitespace-nowrap ${
+                  winterMode
+                    ? 'border-[#93C5FD] bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]'
+                    : 'border-[#D8DCE5] bg-white text-[#5B6472] hover:bg-[#F3F4F6]'
+                }`}
+              >
+                {winterMode ? 'Вкл' : 'Выкл'}
+              </button>
+            </div>
           </div>
         </div>
       </main>

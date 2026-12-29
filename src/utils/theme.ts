@@ -72,3 +72,26 @@ export function applyTheme(theme: ThemeId): void {
     }
   }
 }
+
+const WINTER_STORAGE_KEY = 'sosh19_winter_mode';
+
+export function loadWinterMode(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const saved = window.localStorage.getItem(WINTER_STORAGE_KEY);
+    if (saved === '0') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function saveWinterMode(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(WINTER_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+

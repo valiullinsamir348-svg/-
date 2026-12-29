@@ -109,7 +109,62 @@ body {
   background: linear-gradient(90deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
 }
 
+@keyframes winter-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(var(--winter-drift, 24px), 50vh, 0) rotate(180deg);
+  }
+  100% {
+    transform: translate3d(calc(var(--winter-drift, 24px) * -0.4), 112vh, 0) rotate(360deg);
+  }
+}
+
+@keyframes winter-twinkle {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+.winter-flake {
+  position: absolute;
+  top: -20px;
+  will-change: transform;
+  animation-name: winter-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.winter-flake-dot {
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #dbeafe 70%, #93c5fd 100%);
+  box-shadow: 0 0 4px rgba(59, 130, 246, 0.35);
+}
+
+.winter-flake-crystal {
+  color: #60a5fa;
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.9));
+}
+
+.winter-bulb {
+  animation: winter-twinkle 2.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .winter-flake {
+    display: none;
+  }
+  .winter-bulb {
+    animation: none;
+    opacity: 0.75;
+  }
   *,
   *::before,
   *::after {
@@ -117,3 +172,4 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+

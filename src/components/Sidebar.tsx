@@ -1,4 +1,4 @@
-import { Archive, BookOpen, Inbox, LogOut, Shield, X } from 'lucide-react';
+import { Archive, BookOpen, Inbox, LogOut, Shield, Snowflake, X } from 'lucide-react';
 import type { UserRole, ViewSection } from '../types/journal';
 import type { SchoolId, SchoolProfile } from '../utils/schools';
 import type { ThemeId } from '../utils/theme';
@@ -19,6 +19,8 @@ interface SidebarProps {
   mobileOpen: boolean;
   theme: ThemeId;
   onChangeTheme: (theme: ThemeId) => void;
+  winterMode: boolean;
+  onToggleWinter: () => void;
   onCloseMobile: () => void;
   onSignOut: () => void;
 }
@@ -37,6 +39,8 @@ export function Sidebar({
   mobileOpen,
   theme,
   onChangeTheme,
+  winterMode,
+  onToggleWinter,
   onCloseMobile,
   onSignOut,
 }: SidebarProps) {
@@ -124,6 +128,24 @@ export function Sidebar({
 
       <div className="border-t border-[var(--sidebar-border)] px-4 py-4 space-y-4">
         <ThemePicker theme={theme} onChange={onChangeTheme} variant="dark" />
+        <button
+          type="button"
+          onClick={onToggleWinter}
+          aria-pressed={winterMode}
+          className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap ${
+            winterMode
+              ? 'bg-sky-200/20 text-sky-100 ring-1 ring-sky-200/35 hover:bg-sky-200/30'
+              : 'bg-white/10 text-white/75 hover:bg-white/20 hover:text-white'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2">
+            <Snowflake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Зимняя атмосфера
+          </span>
+          <span className="text-[11px] font-semibold opacity-90">
+            {winterMode ? 'Вкл' : 'Выкл'}
+          </span>
+        </button>
 
         <div className="border-t border-[var(--sidebar-border)] pt-3 min-w-0">
           <p className="text-[11px] font-medium uppercase tracking-wider text-white/65">

@@ -19,6 +19,7 @@ import { RequestForm } from './components/RequestForm';
 import { RequestModal } from './components/RequestModal';
 import { SchoolSwitcher } from './components/SchoolSwitcher';
 import { Sidebar } from './components/Sidebar';
+import { WinterGarland, WinterOverlay } from './components/WinterOverlay';
 import { auth } from './firebase/client';
 import {
   checkIsAdminUser,
@@ -53,7 +54,13 @@ import {
   type SchoolId,
   type SchoolProfile,
 } from './utils/schools';
-import { applyTheme, loadTheme, type ThemeId } from './utils/theme';
+import {
+  applyTheme,
+  loadTheme,
+  loadWinterMode,
+  saveWinterMode,
+  type ThemeId,
+} from './utils/theme';
 
 const ADMIN_ENTRY_KEY = 'sosh19_admin_entry';
 
@@ -73,6 +80,7 @@ function detectAdminEntry(): boolean {
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeId>(() => loadTheme());
+  const [winterMode, setWinterMode] = useState<boolean>(() => loadWinterMode());
   const [isAdminEntry] = useState<boolean>(() => detectAdminEntry());
   const [activeSchoolId, setActiveSchoolId] = useState<SchoolId>(() => loadActiveSchoolId());
   const [schools, setSchools] = useState<Record<SchoolId, SchoolProfile>>(() =>
@@ -120,6 +128,12 @@ export default function App() {
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
+
+  useEffect(() => {
+    saveWinterMode(winterMode);
+  }, [winterMode]);
+
+  const handleToggleWinter = () => setWinterMode((prev) => !prev);
 
   useEffect(() => {
     saveActiveSchoolId(activeSchoolId);
@@ -527,6 +541,8 @@ export default function App() {
         notice={authNotice}
         theme={theme}
         onChangeTheme={setTheme}
+        winterMode={winterMode}
+        onToggleWinter={handleToggleWinter}
         onClearMessages={() => {
           setAuthError('');
           setAuthNotice('');
@@ -561,6 +577,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex bg-[var(--bg-canvas)] text-[#141923]">
+      {winterMode && <WinterOverlay />}
       <Sidebar
         activeSchoolId={activeSchoolId}
         schools={schools}
@@ -575,12 +592,19 @@ export default function App() {
         mobileOpen={mobileMenuOpen}
         theme={theme}
         onChangeTheme={setTheme}
+        winterMode={winterMode}
+        onToggleWinter={handleToggleWinter}
         onCloseMobile={() => setMobileMenuOpen(false)}
         onSignOut={() => void handleSignOut()}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
         <div className="h-1 theme-top-stripe w-full shrink-0" aria-hidden="true" />
+        {winterMode && (
+          <div className="bg-white shrink-0">
+            <WinterGarland tone="light" />
+          </div>
+        )}
         <header className="sticky top-0 z-30 flex items-center justify-between gap-3 bg-white border-b border-[var(--border-subtle)] px-4 sm:px-8 h-16">
           <div className="flex items-center gap-3 min-w-0">
             <button

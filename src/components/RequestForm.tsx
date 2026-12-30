@@ -78,11 +78,83 @@ export function RequestForm({
   const [submitError, setSubmitError] = useState('');
   const [submittedNotice, setSubmittedNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [autofilledFromCode, setAutofilledFromCode] = useState<string | null>(null);
+  const autofillAppliedForEmailRef = useRef<string>('');
+
+  const lastOwnRequest = useMemo(() => {
+    const emailNorm = defaultEmail.trim().toLowerCase();
+    if (!emailNorm) return null;
+    const matches = existingRequests.filter(
+      (req) => req.ownerEmail.trim().toLowerCase() === emailNorm,
+    );
+    if (matches.length === 0) return null;
+    return matches.reduce((latest, curr) =>
+      curr.createdAt.localeCompare(latest.createdAt) > 0 ? curr : latest,
+    );
+  }, [existingRequests, defaultEmail]);
 
   useEffect(() => {
     setFullName((prev) => prev || defaultName);
     setPortalEmail((prev) => prev || defaultEmail);
   }, [defaultName, defaultEmail]);
+
+  useEffect(() => {
+    const emailNorm = defaultEmail.trim().toLowerCase();
+    if (!emailNorm || !lastOwnRequest) return;
+    if (autofillAppliedForEmailRef.current === emailNorm) return;
+    autofillAppliedForEmailRef.current = emailNorm;
+
+    let applied = false;
+    if (lastOwnRequest.fullName) {
+      setFullName((prev) => {
+        if (!prev || prev === defaultName) {
+          applied = true;
+          return lastOwnRequest.fullName;
+        }
+        return prev;
+      });
+    }
+    if (lastOwnRequest.birthDate) {
+      setBirthDate((prev) => {
+        if (!prev) {
+          applied = true;
+          return lastOwnRequest.birthDate;
+        }
+        return prev;
+      });
+    }
+    if (lastOwnRequest.portalEmail) {
+      setPortalEmail((prev) => {
+        if (!prev || prev === defaultEmail) {
+          applied = true;
+          return lastOwnRequest.portalEmail;
+        }
+        return prev;
+      });
+    }
+    if (lastOwnRequest.contact) {
+      setContact((prev) => {
+        if (!prev) {
+          applied = true;
+          return lastOwnRequest.contact;
+        }
+        return prev;
+      });
+    }
+    if (lastOwnRequest.hasHomeroom && lastOwnRequest.homeroomClass) {
+      setHasHomeroom((prev) => {
+        if (!prev) {
+          applied = true;
+          return true;
+        }
+        return prev;
+      });
+      setHomeroomClass((prev) => prev || lastOwnRequest.homeroomClass);
+    }
+    if (applied) {
+      setAutofilledFromCode(lastOwnRequest.displayCode);
+    }
+  }, [lastOwnRequest, defaultEmail, defaultName]);
 
   const duplicates = useMemo(
     () => findPotentialDuplicates(existingRequests, { gradeClass, subject, period }),
@@ -146,8 +218,6 @@ export function RequestForm({
     try {
       await onCreate(input);
       setGradeClass('');
-      setHasHomeroom(false);
-      setHomeroomClass('');
       setSubject('');
       setFromSubject('');
       setApplicationUrl('');
@@ -179,6 +249,24 @@ export function RequestForm({
             Заявка отправлена и сразу видна администрации со всеми вашими данными. Её статус
             отображается ниже в списке заявок.
           </span>
+        </div>
+      )}
+
+      {autofilledFromCode && !submittedNotice && (
+        <div className="flex items-center justify-between gap-2 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2 text-[12px] text-[#1E3A8A]">
+          <span>
+            Личные данные подставлены из вашей прошлой заявки{' '}
+            <span className="font-mono font-semibold">{autofilledFromCode}</span> — при
+            необходимости поправьте их перед отправкой.
+          </span>
+          <button
+            type="button"
+            onClick={() => setAutofilledFromCode(null)}
+            aria-label="Скрыть уведомление"
+            className="rounded p-0.5 text-[#1E3A8A] hover:bg-[#DBEAFE]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 

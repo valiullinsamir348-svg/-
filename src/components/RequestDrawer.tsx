@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import {
+  ArrowRight,
   Check,
   ChevronDown,
+  Clock,
   Copy,
   Download,
   ExternalLink,
   FileText,
+  Pencil,
   Trash2,
   X,
 } from 'lucide-react';
@@ -20,6 +23,7 @@ import type {
   AdminMember,
   HistoryEntry,
   JournalRequest,
+  OwnRequestEditPatch,
   RequestAttachment,
   RequestStatus,
   UserRole,
@@ -31,14 +35,18 @@ import {
   formatJournalCreationData,
   formatRequestSubject,
   formatShortDate,
+  formatWaitingAge,
   isValidUrl,
   normalizeVkUrl,
+  validateOwnRequestEdit,
+  type FormValidationErrors,
 } from '../utils/journalLogic';
 import { StatusText } from './StatusText';
 
 interface RequestDrawerProps {
   request: JournalRequest | null;
   role: UserRole;
+  currentUserUid?: string;
   admins: AdminMember[];
   currentUserLabel: string;
   onClose: () => void;
@@ -52,16 +60,23 @@ interface RequestDrawerProps {
     },
     historyText: string,
   ) => Promise<void>;
+  onEditOwnRequest?: (
+    id: string,
+    patch: OwnRequestEditPatch,
+    isSubjectChange: boolean,
+  ) => Promise<void>;
   onDelete: (id: string, hasAttachment?: boolean) => Promise<void>;
 }
 
 export function RequestDrawer({
   request,
   role,
+  currentUserUid,
   admins,
   currentUserLabel,
   onClose,
   onUpdate,
+  onEditOwnRequest,
   onDelete,
 }: RequestDrawerProps) {
   const [status, setStatus] = useState<RequestStatus>('new');
@@ -79,6 +94,11 @@ export function RequestDrawer({
   const [attachmentData, setAttachmentData] = useState<RequestAttachment | null>(null);
   const [attachmentLoading, setAttachmentLoading] = useState(false);
   const [attachmentError, setAttachmentError] = useState('');
+  const [editingOwn, setEditingOwn] = useState(false);
+  const [ownDraft, setOwnDraft] = useState<OwnRequestEditPatch | null>(null);
+  const [ownErrors, setOwnErrors] = useState<FormValidationErrors>({});
+  const [ownSaving, setOwnSaving] = useState(false);
+  const [ownErrorMsg, setOwnErrorMsg] = useState('');
 
   useEffect(() => {
     if (request) {
@@ -95,6 +115,10 @@ export function RequestDrawer({
       setAttachmentData(null);
       setAttachmentLoading(false);
       setAttachmentError('');
+      setEditingOwn(false);
+      setOwnDraft(null);
+      setOwnErrors({});
+      setOwnErrorMsg('');
     }
   }, [request]);
 
@@ -279,6 +303,61 @@ export function RequestDrawer({
 
   const activeStepIndex = request.status === 'new' ? 0 : request.status === 'in_progress' ? 1 : 2;
 
+  const isOpenRequest = request.status === 'new' || request.status === 'in_progress';
+  const waitingAge = isOpenRequest ? formatWaitingAge(request.createdAt) : '';
+  const isOwnEditable =
+    role !== 'admin' &&
+    Boolean(onEditOwnRequest) &&
+    request.status === 'new' &&
+    (!currentUserUid || request.ownerUid === currentUserUid);
+
+  const startOwnEdit = () => {
+    setOwnDraft({
+      fullName: request.fullName,
+      birthDate: request.birthDate,
+      portalEmail: request.portalEmail,
+      contact: request.contact,
+      gradeClass: request.gradeClass,
+      hasHomeroom: request.hasHomeroom,
+      homeroomClass: request.homeroomClass,
+      subject: request.subject,
+      fromSubject: request.fromSubject ?? '',
+      period: request.period,
+      urgent: request.urgent,
+      comment: request.comment,
+      applicationUrl: request.applicationUrl ?? '',
+    });
+    setOwnErrors({});
+    setOwnErrorMsg('');
+    setEditingOwn(true);
+  };
+
+  const handleSaveOwnEdit = async () => {
+    if (!ownDraft || !onEditOwnRequest) return;
+    const isSubjectChange = request.type === 'subject_change';
+    const nextErrors = validateOwnRequestEdit(
+      ownDraft,
+      request.type,
+      Boolean(request.applicationFileName),
+    );
+    if (Object.keys(nextErrors).length > 0) {
+      setOwnErrors(nextErrors);
+      return;
+    }
+    setOwnErrors({});
+    setOwnErrorMsg('');
+    setOwnSaving(true);
+    try {
+      await onEditOwnRequest(request.id, ownDraft, isSubjectChange);
+      setEditingOwn(false);
+      setOwnDraft(null);
+    } catch {
+      setOwnErrorMsg('Не удалось сохранить изменения. Возможно, администрация уже взяла заявку в работу.');
+    } finally {
+      setOwnSaving(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end"
@@ -295,7 +374,7 @@ export function RequestDrawer({
         <div className="h-1 theme-top-stripe w-full shrink-0" aria-hidden="true" />
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-6 py-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[12px] text-[#5B6472]">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[#5B6472]">
               <span className="font-mono font-medium text-[#141923] tabular-nums">
                 {request.displayCode}
               </span>
@@ -305,6 +384,15 @@ export function RequestDrawer({
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="font-medium text-[#B91C1C]">Срочно</span>
+                </>
+              )}
+              {waitingAge && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 text-[#5B6472]">
+                    <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    в очереди {waitingAge}
+                  </span>
                 </>
               )}
             </div>
@@ -442,12 +530,34 @@ export function RequestDrawer({
             </ol>
           </section>
 
-          {(request.applicationFileName || request.applicationUrl) && (
+          {(request.type === 'subject_change' ||
+            request.applicationFileName ||
+            request.applicationUrl) && (
             <section className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/65 p-4 space-y-3">
               <div className="flex items-center gap-2 text-[13px] font-semibold text-[#1E3A8A]">
                 <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
-                Заявление учителя на замену предмета
+                {request.type === 'subject_change'
+                  ? 'Замена предмета и заявление учителя'
+                  : 'Заявление учителя на замену предмета'}
               </div>
+
+              {request.type === 'subject_change' && request.fromSubject?.trim() && (
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-md border border-[#BFDBFE] bg-white px-3 py-2 text-[13px]">
+                  <div className="min-w-0">
+                    <span className="block text-[11px] text-[#6B7280]">Был предмет</span>
+                    <span className="font-medium text-[#3D4655] break-words">
+                      {request.fromSubject.trim()}
+                    </span>
+                  </div>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-[#1D4ED8]" aria-hidden="true" />
+                  <div className="min-w-0 text-right">
+                    <span className="block text-[11px] text-[#1D4ED8]">Новый предмет</span>
+                    <span className="font-semibold text-[#1E3A8A] break-words">
+                      {request.subject}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {request.applicationUrl && (
                 <a
@@ -750,25 +860,300 @@ export function RequestDrawer({
               )}
             </section>
           ) : (
-            <section className="space-y-3 pt-2 border-t border-[#ECEEF3]">
-              <h3 className="text-[14px] font-semibold text-[#141923]">Ответ администрации</h3>
-              {request.journalUrl && (
-                <a
-                  href={request.journalUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 rounded-md bg-[#1D4ED8] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#1E40AF]"
-                >
-                  Открыть выданный журнал
-                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                </a>
+            <section className="space-y-4 pt-2 border-t border-[#ECEEF3]">
+              {isOwnEditable && !editingOwn && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2E5EC] bg-[#FAFBFD] px-3.5 py-2.5">
+                  <p className="text-[12px] text-[#5B6472]">
+                    Заявка ещё не взята в работу — можно исправить данные или отозвать её.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={startOwnEdit}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[12px] font-medium text-[#1D4ED8] hover:bg-[#EEF2FF] whitespace-nowrap"
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    Редактировать
+                  </button>
+                </div>
               )}
-              <p className="text-[14px] text-[#3D4655] bg-[#F6F7F9] rounded-md px-3.5 py-3">
-                {request.adminNote || 'Заявка пока не прокомментирована администрацией.'}
-              </p>
-              <p className="text-[12px] text-[#6B7280]">
-                Ответственный: {request.assignee || 'Ещё не назначен'}
-              </p>
+
+              {isOwnEditable && editingOwn && ownDraft && (
+                <div className="rounded-lg border border-[#BFDBFE] bg-[#F8FAFC] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-[14px] font-semibold text-[#141923]">
+                      Редактирование заявки
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingOwn(false);
+                        setOwnDraft(null);
+                        setOwnErrors({});
+                        setOwnErrorMsg('');
+                      }}
+                      className="text-[12px] font-medium text-[#5B6472] hover:text-[#141923]"
+                    >
+                      Отмена
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[12px] font-medium text-[#5B6472] mb-1">
+                        ФИО *
+                      </label>
+                      <input
+                        type="text"
+                        value={ownDraft.fullName}
+                        onChange={(e) => {
+                          setOwnDraft({ ...ownDraft, fullName: e.target.value });
+                          setOwnErrors((p) => ({ ...p, fullName: undefined }));
+                        }}
+                        className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[13px] text-[#141923]"
+                      />
+                      {ownErrors.fullName && (
+                        <p className="mt-0.5 text-[11px] text-[#B91C1C]">{ownErrors.fullName}</p>
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-medium text-[#5B6472] mb-1">
+                        Дата рождения *
+                      </label>
+                      <input
+                        type="date"
+                        value={ownDraft.birthDate}
+                        onChange={(e) => {
+                          setOwnDraft({ ...ownDraft, birthDate: e.target.value });
+                          setOwnErrors((p) => ({ ...p, birthDate: undefined }));
+                        }}
+                        className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[13px] text-[#141923]"
+                      />
+                      {ownErrors.birthDate && (
+                        <p className="mt-0.5 text-[11px] text-[#B91C1C]">{ownErrors.birthDate}</p>
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-medium text-[#5B6472] mb-1">
+                        Почта обр. портала *
+                      </label>
+                      <input
+                        type="email"
+                        value={ownDraft.portalEmail}
+                        onChange={(e) => {
+                          setOwnDraft({ ...ownDraft, portalEmail: e.target.value });
+                          setOwnErrors((p) => ({ ...p, portalEmail: undefined }));
+                        }}
+                        className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[13px] text-[#141923]"
+                      />
+                      {ownErrors.portalEmail && (
+                        <p className="mt-0.5 text-[11px] text-[#B91C1C]">{ownErrors.portalEmail}</p>
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-medium text-[#5B6472] mb-1">
+                        VK ID
+                      </label>
+                      <input
+                        type="text"
+                        value={ownDraft.contact}
+                        onChange={(e) => setOwnDraft({ ...ownDraft, contact: e.target.value })}
+                        className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[13px] text-[#141923]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-medium text-[#5B6472] mb-1">
+                        Класс *
+                      </label>
+                      <input
+                        type="text"
+                        value={ownDraft.gradeClass}
+                        onChange={(e) => {
+                          setOwnDraft({ ...ownDraft, gradeClass: e.target.value });
+                          setOwnErrors((p) => ({ ...p, gradeClass: undefined }));
+                        }}
+                        className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[13px] text-[#141923]"
+                      />
+                      {ownErrors.gradeClass && (
+                        <p className="mt-0.5 text-[11px] text-[#B91C1C]">{ownErrors.gradeClass}</p>
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-[12px] font-medium text-[#5B6472] mb-1">
+                        Учебный период *
+                      </label>
+                      <input
+                        type="text"
+                        value={ownDraft.period}
+                        onChange={(e) => {
+                          setOwnDraft({ ...ownDraft, period: e.target.value });
+                          setOwnErrors((p) => ({ ...p, period: undefined }));
+                        }}
+                        className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[13px] text-[#141923]"
+                      />
+                      {ownErrors.period && (
+                        <p className="mt-0.5 text-[11px] text-[#B91C1C]">{ownErrors.period}</p>
+                      )}
+                    </div>
+                    {request.type === 'subject_change' && (
+                      <div>
+                        <label className="block text-[12px] font-medium text-[#5B6472] mb-1">
+                          Какой предмет заменяем *
+                        </label>
+                        <input
+                          type="text"
+                          value={ownDraft.fromSubject ?? ''}
+                          onChange={(e) => {
+                            setOwnDraft({ ...ownDraft, fromSubject: e.target.value });
+                            setOwnErrors((p) => ({ ...p, fromSubject: undefined }));
+                          }}
+                          className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[13px] text-[#141923]"
+                        />
+                        {ownErrors.fromSubject && (
+                          <p className="mt-0.5 text-[11px] text-[#B91C1C]">
+                            {ownErrors.fromSubject}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-[12px] font-medium text-[#5B6472] mb-1">
+                        {request.type === 'subject_change' ? 'Новый предмет *' : 'Предмет *'}
+                      </label>
+                      <input
+                        type="text"
+                        value={ownDraft.subject}
+                        onChange={(e) => {
+                          setOwnDraft({ ...ownDraft, subject: e.target.value });
+                          setOwnErrors((p) => ({ ...p, subject: undefined, fromSubject: undefined }));
+                        }}
+                        className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[13px] text-[#141923]"
+                      />
+                      {ownErrors.subject && (
+                        <p className="mt-0.5 text-[11px] text-[#B91C1C]">{ownErrors.subject}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {request.type === 'subject_change' && (
+                    <div>
+                      <label className="block text-[12px] font-medium text-[#5B6472] mb-1">
+                        Ссылка на заявление
+                        {request.applicationFileName ? ' (необязательно, файл уже прикреплён)' : ' *'}
+                      </label>
+                      <input
+                        type="url"
+                        value={ownDraft.applicationUrl ?? ''}
+                        onChange={(e) => {
+                          setOwnDraft({ ...ownDraft, applicationUrl: e.target.value });
+                          setOwnErrors((p) => ({ ...p, application: undefined }));
+                        }}
+                        placeholder="https://disk.yandex.ru/..."
+                        className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[13px] text-[#141923]"
+                      />
+                      {ownErrors.application && (
+                        <p className="mt-0.5 text-[11px] text-[#B91C1C]">{ownErrors.application}</p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <label className="flex items-center gap-2 text-[12px] font-medium text-[#141923] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={ownDraft.hasHomeroom}
+                        onChange={(e) =>
+                          setOwnDraft({
+                            ...ownDraft,
+                            hasHomeroom: e.target.checked,
+                            homeroomClass: e.target.checked ? ownDraft.homeroomClass : '',
+                          })
+                        }
+                        className="h-4 w-4 rounded border-[#D8DCE5]"
+                      />
+                      Классное руководство
+                    </label>
+                    {ownDraft.hasHomeroom && (
+                      <div>
+                        <input
+                          type="text"
+                          value={ownDraft.homeroomClass}
+                          onChange={(e) => {
+                            setOwnDraft({ ...ownDraft, homeroomClass: e.target.value });
+                            setOwnErrors((p) => ({ ...p, homeroomClass: undefined }));
+                          }}
+                          placeholder="Например: 6Б"
+                          className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[13px] text-[#141923]"
+                        />
+                        {ownErrors.homeroomClass && (
+                          <p className="mt-0.5 text-[11px] text-[#B91C1C]">
+                            {ownErrors.homeroomClass}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-[12px] font-medium text-[#5B6472] mb-1">
+                      Комментарий
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={ownDraft.comment}
+                      onChange={(e) => setOwnDraft({ ...ownDraft, comment: e.target.value })}
+                      className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-1.5 text-[13px] text-[#141923]"
+                    />
+                  </div>
+
+                  <label className="flex items-center gap-2 text-[12px] text-[#141923] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={ownDraft.urgent}
+                      onChange={(e) => setOwnDraft({ ...ownDraft, urgent: e.target.checked })}
+                      className="h-4 w-4 rounded border-[#D8DCE5]"
+                    />
+                    Срочный запрос
+                  </label>
+
+                  {ownErrorMsg && (
+                    <p role="alert" className="text-[12px] font-medium text-[#B91C1C]">
+                      {ownErrorMsg}
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E2E5EC]">
+                    <button
+                      type="button"
+                      disabled={ownSaving}
+                      onClick={() => void handleSaveOwnEdit()}
+                      className="rounded-md bg-[var(--accent-primary)] px-4 py-1.5 text-[13px] font-medium text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-60"
+                    >
+                      {ownSaving ? 'Сохраняем...' : 'Сохранить правки'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-3">
+                <h3 className="text-[14px] font-semibold text-[#141923]">Ответ администрации</h3>
+                {request.journalUrl && (
+                  <a
+                    href={request.journalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 rounded-md bg-[#1D4ED8] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#1E40AF]"
+                  >
+                    Открыть выданный журнал
+                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  </a>
+                )}
+                <p className="text-[14px] text-[#3D4655] bg-[#F6F7F9] rounded-md px-3.5 py-3">
+                  {request.adminNote || 'Заявка пока не прокомментирована администрацией.'}
+                </p>
+                <p className="text-[12px] text-[#6B7280]">
+                  Ответственный: {request.assignee || 'Ещё не назначен'}
+                </p>
+              </div>
             </section>
           )}
 
@@ -794,7 +1179,7 @@ export function RequestDrawer({
           </section>
         </div>
 
-        {role === 'admin' && (
+        {(role === 'admin' || isOwnEditable) && (
           <div className="border-t border-[#E2E5EC] px-6 py-3.5 bg-[#FAFBFD] flex items-center justify-between gap-3">
             {!confirmDelete ? (
               <button
@@ -803,11 +1188,13 @@ export function RequestDrawer({
                 className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#5B6472] hover:text-[#B91C1C]"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
-                Удалить заявку
+                {role === 'admin' ? 'Удалить заявку' : 'Отозвать заявку'}
               </button>
             ) : (
               <div className="flex items-center gap-2.5">
-                <span className="text-[13px] text-[#B91C1C] font-medium">Удалить навсегда?</span>
+                <span className="text-[13px] text-[#B91C1C] font-medium">
+                  {role === 'admin' ? 'Удалить навсегда?' : 'Отозвать заявку?'}
+                </span>
                 <button
                   type="button"
                   onClick={() => {
@@ -816,7 +1203,7 @@ export function RequestDrawer({
                   }}
                   className="rounded bg-[#B91C1C] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#991B1B]"
                 >
-                  Да, удалить
+                  {role === 'admin' ? 'Да, удалить' : 'Да, отозвать'}
                 </button>
                 <button
                   type="button"

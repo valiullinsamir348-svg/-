@@ -4,6 +4,7 @@ import {
   computeAdminStats,
   computeSchoolOverview,
   computeStats,
+  computeTypeBreakdown,
   exportRequestsToCsv,
   filterAndSortRequests,
   findPotentialDuplicates,
@@ -11,12 +12,14 @@ import {
   formatChatReply,
   formatJournalCreationData,
   formatRequestSubject,
+  formatWaitingAge,
   isValidBirthDate,
   isValidEmail,
   isValidUrl,
   normalizeVkUrl,
   validateNewAdmin,
   validateNewRequest,
+  validateOwnRequestEdit,
 } from './journalLogic';
 import type { JournalRequest } from '../types/journal';
 
@@ -346,4 +349,103 @@ test('helpers validate email, birth date, URL, VK ID, and format CSV', () => {
   assert.match(csv, /"Классное руководство"/);
   assert.match(csv, /"Согласие на ОПД"/);
   assert.match(csv, /"14\.05\.1990"/);
+
+  const multiCsv = exportRequestsToCsv(TEST_REQUESTS, {
+    sosh19: 'ЧОУ СОШ № 19',
+    school2: 'ЧОУ СОШ № 34',
+  });
+  assert.match(multiCsv, /"Школа"/);
+  assert.match(multiCsv, /"ЧОУ СОШ № 19"/);
+  assert.match(multiCsv, /"ЧОУ СОШ № 34"/);
+});
+
+test('filterAndSortRequests supports type and urgentOnly filters', () => {
+  const onlyReplacement = filterAndSortRequests(TEST_REQUESTS, {
+    query: '',
+    status: 'all',
+    gradeClass: 'all',
+    subject: 'all',
+    type: 'replacement',
+  });
+  assert.equal(onlyReplacement.length, 1);
+  assert.equal(onlyReplacement[0].id, 'req-2');
+
+  const onlyUrgent = filterAndSortRequests(TEST_REQUESTS, {
+    query: '',
+    status: 'all',
+    gradeClass: 'all',
+    subject: 'all',
+    urgentOnly: true,
+  });
+  assert.equal(onlyUrgent.length, 1);
+  assert.equal(onlyUrgent[0].id, 'req-1');
+});
+
+test('computeTypeBreakdown, formatWaitingAge, and validateOwnRequestEdit work accurately', () => {
+  const breakdown = computeTypeBreakdown(TEST_REQUESTS);
+  const newJournalRow = breakdown.find((r) => r.type === 'new_journal');
+  const replacementRow = breakdown.find((r) => r.type === 'replacement');
+  assert.deepEqual(newJournalRow, {
+    type: 'new_journal',
+    total: 2,
+    open: 1,
+    issued: 0,
+    rejected: 1,
+  });
+  assert.deepEqual(replacementRow, {
+    type: 'replacement',
+    total: 1,
+    open: 0,
+    issued: 1,
+    rejected: 0,
+  });
+
+  const baseMs = Date.parse('2026-12-30T12:00:00.000Z');
+  assert.equal(formatWaitingAge('2026-12-30T11:59:30.000Z', baseMs), 'только что');
+  assert.equal(formatWaitingAge('2026-12-30T11:45:00.000Z', baseMs), '15 мин');
+  assert.equal(formatWaitingAge('2026-12-30T09:00:00.000Z', baseMs), '3 ч');
+  assert.equal(formatWaitingAge('2026-12-28T10:00:00.000Z', baseMs), '2 дн.');
+
+  const invalidEdit = validateOwnRequestEdit(
+    {
+      fullName: 'Тестовый Учитель',
+      birthDate: '1990-01-01',
+      portalEmail: 't@edu.ru',
+      contact: '',
+      gradeClass: '7А',
+      hasHomeroom: false,
+      homeroomClass: '',
+      fromSubject: 'История',
+      subject: 'история',
+      period: '3 четверть',
+      urgent: false,
+      comment: '',
+      applicationUrl: '',
+    },
+    'subject_change',
+    false,
+  );
+  assert.ok(invalidEdit.fromSubject);
+  assert.ok(invalidEdit.application);
+
+  const validWithExistingFile = validateOwnRequestEdit(
+    {
+      fullName: 'Тестовый Учитель',
+      birthDate: '1990-01-01',
+      portalEmail: 't@edu.ru',
+      contact: '@t',
+      gradeClass: '7А',
+      hasHomeroom: false,
+      homeroomClass: '',
+      fromSubject: 'История',
+      subject: 'Обществознание',
+      period: '3 четверть',
+      urgent: true,
+      comment: 'Уточнение',
+      applicationUrl: '',
+    },
+    'subject_change',
+    true,
+  );
+  assert.equal(Object.keys(validWithExistingFile).length, 0);
 });

@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ArrowUpRight,
   Check,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Columns3,
   Copy,
   ExternalLink,
@@ -18,6 +20,7 @@ import type {
   PortalStats,
   QueueLayout,
   RequestStatus,
+  RequestType,
   UserRole,
 } from '../types/journal';
 import {
@@ -25,6 +28,7 @@ import {
   formatJournalCreationData,
   formatRequestSubject,
   formatShortDate,
+  formatWaitingAge,
   normalizeVkUrl,
 } from '../utils/journalLogic';
 import { StatusText } from './StatusText';
@@ -45,6 +49,10 @@ interface QueueViewProps {
   onChangeGradeFilter: (grade: string) => void;
   subjectFilter: string;
   onChangeSubjectFilter: (subject: string) => void;
+  typeFilter: RequestType | 'all';
+  onChangeTypeFilter: (type: RequestType | 'all') => void;
+  urgentOnly: boolean;
+  onChangeUrgentOnly: (urgentOnly: boolean) => void;
   onResetFilters: () => void;
   onOpenRequest: (request: JournalRequest) => void;
   onQuickTake: (request: JournalRequest) => Promise<void>;
@@ -69,6 +77,10 @@ export function QueueView({
   onChangeGradeFilter,
   subjectFilter,
   onChangeSubjectFilter,
+  typeFilter,
+  onChangeTypeFilter,
+  urgentOnly,
+  onChangeUrgentOnly,
   onResetFilters,
   onOpenRequest,
   onQuickTake,
@@ -93,7 +105,9 @@ export function QueueView({
     query.trim() !== '' ||
     statusFilter !== 'all' ||
     gradeFilter !== 'all' ||
-    subjectFilter !== 'all';
+    subjectFilter !== 'all' ||
+    typeFilter !== 'all' ||
+    urgentOnly;
 
   const handleAction = async (id: string, fn: () => Promise<void>) => {
     setBusyId(id);
@@ -306,6 +320,40 @@ export function QueueView({
             </div>
           )}
 
+          <div className="relative">
+            <select
+              value={typeFilter}
+              onChange={(e) => onChangeTypeFilter(e.target.value as RequestType | 'all')}
+              aria-label="Фильтр по типу запроса"
+              className="w-full appearance-none rounded-md border border-[#D8DCE5] bg-white pl-3 pr-9 py-2 text-[13px] text-[#141923] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
+            >
+              <option value="all">Все типы</option>
+              {(Object.keys(REQUEST_TYPE_LABELS) as RequestType[]).map((key) => (
+                <option key={key} value={key}>
+                  {REQUEST_TYPE_LABELS[key]}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6B7280]"
+              aria-hidden="true"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onChangeUrgentOnly(!urgentOnly)}
+            aria-pressed={urgentOnly}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-[13px] font-medium transition-colors whitespace-nowrap ${
+              urgentOnly
+                ? 'border-[#BE123C]/50 bg-[#FFE4E6]/70 text-[#BE123C]'
+                : 'border-[#D8DCE5] bg-white text-[#3D4655] hover:bg-[#F3F4F6]'
+            }`}
+          >
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Срочные
+          </button>
+
           {hasActiveFilters && (
             <button
               type="button"
@@ -406,13 +454,27 @@ export function QueueView({
                     {req.urgent && (
                       <span className="text-[12px] font-semibold text-[#B91C1C]">Срочно</span>
                     )}
-                    <span className="text-[12px] text-[#6B7280]">
+                    <span
+                      className={`text-[12px] ${
+                        req.type === 'subject_change'
+                          ? 'font-medium text-[#1D4ED8]'
+                          : 'text-[#6B7280]'
+                      }`}
+                    >
                       {REQUEST_TYPE_LABELS[req.type]}
                     </span>
                   </div>
-                  <span className="font-mono text-[12px] text-[#6B7280] tabular-nums shrink-0">
-                    Создана: {formatShortDate(req.createdAt)}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px] text-[#6B7280] shrink-0">
+                    {isOpen && (
+                      <span className="inline-flex items-center gap-1 text-[#5B6472]">
+                        <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        {formatWaitingAge(req.createdAt)}
+                      </span>
+                    )}
+                    <span className="font-mono tabular-nums">
+                      Создана: {formatShortDate(req.createdAt)}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="px-5 py-4 space-y-4">
@@ -737,8 +799,20 @@ export function QueueView({
                             <h3 className="text-[14px] font-semibold text-[#141923]">
                               {req.gradeClass} · {formatRequestSubject(req)}
                             </h3>
-                            <p className="text-[12px] text-[#6B7280]">
-                              {REQUEST_TYPE_LABELS[req.type]}
+                            <p
+                              className={`text-[12px] flex flex-wrap items-center gap-x-2 ${
+                                req.type === 'subject_change'
+                                  ? 'font-medium text-[#1D4ED8]'
+                                  : 'text-[#6B7280]'
+                              }`}
+                            >
+                              <span>{REQUEST_TYPE_LABELS[req.type]}</span>
+                              {isOpen && (
+                                <span className="inline-flex items-center gap-0.5 text-[#5B6472] font-normal">
+                                  · <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                  {formatWaitingAge(req.createdAt)}
+                                </span>
+                              )}
                             </p>
                           </div>
 
@@ -767,8 +841,12 @@ export function QueueView({
                                 <dd className="font-semibold text-[#141923]">{req.gradeClass}</dd>
                               </div>
                               <div>
-                                <dt className="text-[#6B7280]">Предмет</dt>
-                                <dd className="font-semibold text-[#141923]">{req.subject}</dd>
+                                <dt className="text-[#6B7280]">
+                                  {req.type === 'subject_change' ? 'Замена' : 'Предмет'}
+                                </dt>
+                                <dd className="font-semibold text-[#141923]">
+                                  {formatRequestSubject(req)}
+                                </dd>
                               </div>
                             </div>
                             <div className="grid grid-cols-2 gap-2">

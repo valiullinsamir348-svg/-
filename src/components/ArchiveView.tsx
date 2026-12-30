@@ -5,6 +5,7 @@ import type { JournalRequest } from '../types/journal';
 import {
   computeAdminStats,
   computeSchoolOverview,
+  computeTypeBreakdown,
   exportRequestsToCsv,
   formatBirthDate,
   formatRequestSubject,
@@ -36,6 +37,7 @@ export function ArchiveView({
 }: ArchiveViewProps) {
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'all_closed' | 'issued' | 'rejected'>('all_closed');
+  const [breakdownScope, setBreakdownScope] = useState<'current' | 'all'>('current');
 
   const schoolOverviews = useMemo(() => {
     if (!isDirector || !schools) return [];
@@ -63,18 +65,35 @@ export function ArchiveView({
   }, [requests, query, mode]);
 
   const adminStats = useMemo(() => computeAdminStats(requests), [requests]);
+  const typeBreakdown = useMemo(() => {
+    const source = isDirector && breakdownScope === 'all' ? allDirectorRequests : requests;
+    return computeTypeBreakdown(source);
+  }, [isDirector, breakdownScope, allDirectorRequests, requests]);
 
-  const handleExport = () => {
-    const csv = exportRequestsToCsv(closedRequests);
+  const downloadCsv = (csv: string, fileName: string) => {
     const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${schoolSlug}-journals-archive.csv`;
+    link.download = fileName;
     document.body.appendChild(link);
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
+  };
+
+  const handleExport = () => {
+    const csv = exportRequestsToCsv(closedRequests);
+    downloadCsv(csv, `${schoolSlug}-journals-archive.csv`);
+  };
+
+  const handleExportAllSchools = () => {
+    if (!schools || allDirectorRequests.length === 0) return;
+    const csv = exportRequestsToCsv(allDirectorRequests, {
+      sosh19: schools.sosh19.name,
+      school2: schools.school2.name,
+    });
+    downloadCsv(csv, 'both-schools-journals-all.csv');
   };
 
   return (
@@ -84,11 +103,22 @@ export function ArchiveView({
           aria-label="Сводка по обеим школам"
           className="rounded-xl border border-[var(--border-subtle)] bg-white overflow-hidden shadow-xs"
         >
-          <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-5 py-3.5">
-            <h2 className="text-[15px] font-semibold text-[#141923]">Сводка по обеим школам</h2>
-            <p className="text-[13px] text-[#5B6472]">
-              Оперативная картина по заявкам сразу для двух школ — данные обновляются в реальном времени
-            </p>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-5 py-3.5">
+            <div>
+              <h2 className="text-[15px] font-semibold text-[#141923]">Сводка по обеим школам</h2>
+              <p className="text-[13px] text-[#5B6472]">
+                Оперативная картина по заявкам сразу для двух школ — данные обновляются в реальном времени
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleExportAllSchools}
+              disabled={allDirectorRequests.length === 0}
+              className="inline-flex self-start sm:self-auto items-center gap-1.5 rounded-md border border-[#D8DCE5] bg-white px-3.5 py-2 text-[12px] font-medium text-[#141923] hover:bg-[#F3F4F6] disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Экспорт обеих школ (CSV)
+            </button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)]">
             {schoolOverviews.map(({ school, overview }) => {
@@ -247,6 +277,84 @@ export function ArchiveView({
             </table>
           </div>
         )}
+      </section>
+
+      <section className="rounded-xl border border-[var(--border-subtle)] bg-white overflow-hidden shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-5 py-3.5">
+          <div>
+            <h2 className="text-[15px] font-semibold text-[#141923]">Заявки по типам</h2>
+            <p className="text-[13px] text-[#5B6472]">
+              Распределение запросов, включая замену предмета в журнале
+            </p>
+          </div>
+          {isDirector && allDirectorRequests.length > 0 && (
+            <div className="inline-flex self-start items-center gap-1 rounded-md bg-[#EAECEF] p-1">
+              <button
+                type="button"
+                onClick={() => setBreakdownScope('current')}
+                className={`rounded px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                  breakdownScope === 'current'
+                    ? 'bg-white text-[#141923] shadow-xs'
+                    : 'text-[#5B6472] hover:text-[#141923]'
+                }`}
+              >
+                Текущая школа
+              </button>
+              <button
+                type="button"
+                onClick={() => setBreakdownScope('all')}
+                className={`rounded px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                  breakdownScope === 'all'
+                    ? 'bg-white text-[#141923] shadow-xs'
+                    : 'text-[#5B6472] hover:text-[#141923]'
+                }`}
+              >
+                Обе школы
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[500px] border-collapse text-left text-[13px]">
+            <thead>
+              <tr className="border-b border-[#ECEEF3] bg-[#FAFBFD] text-[12px] font-medium text-[#5B6472]">
+                <th className="py-2.5 pl-5 pr-3">Тип запроса</th>
+                <th className="py-2.5 px-3 text-right">Всего</th>
+                <th className="py-2.5 px-3 text-right">В очереди</th>
+                <th className="py-2.5 px-3 text-right">Выполнено</th>
+                <th className="py-2.5 pl-3 pr-5 text-right">Отклонено</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#ECEEF3]">
+              {typeBreakdown.map((row) => (
+                <tr
+                  key={row.type}
+                  className={row.type === 'subject_change' ? 'bg-[#EFF6FF]/45' : undefined}
+                >
+                  <td
+                    className={`py-2.5 pl-5 pr-3 font-medium ${
+                      row.type === 'subject_change' ? 'text-[#1E3A8A]' : 'text-[#141923]'
+                    }`}
+                  >
+                    {REQUEST_TYPE_LABELS[row.type]}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums text-[#141923]">
+                    {row.total}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#B45309]">
+                    {row.open}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#15803D]">
+                    {row.issued}
+                  </td>
+                  <td className="py-2.5 pl-3 pr-5 text-right font-mono tabular-nums text-[#B91C1C]">
+                    {row.rejected}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">

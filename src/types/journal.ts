@@ -109,11 +109,29 @@ export interface NewRequestInput {
   pdConsent: boolean;
 }
 
+export interface OwnRequestEditPatch {
+  fullName: string;
+  birthDate: string;
+  portalEmail: string;
+  contact: string;
+  gradeClass: string;
+  hasHomeroom: boolean;
+  homeroomClass: string;
+  subject: string;
+  fromSubject?: string;
+  period: string;
+  urgent: boolean;
+  comment: string;
+  applicationUrl?: string;
+}
+
 export interface RequestFilters {
   query: string;
   status: RequestStatus | 'all';
   gradeClass: string;
   subject: string;
+  type?: RequestType | 'all';
+  urgentOnly?: boolean;
 }
 
 export interface PortalStats {

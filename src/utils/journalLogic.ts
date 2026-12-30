@@ -4,9 +4,11 @@ import type {
   JournalRequest,
   NewAdminInput,
   NewRequestInput,
+  OwnRequestEditPatch,
   PortalStats,
   RequestFilters,
   RequestStatus,
+  RequestType,
 } from '../types/journal';
 import { normalizeSchoolId, type SchoolId } from './schools';
 
@@ -123,6 +125,54 @@ export function validateNewRequest(input: NewRequestInput): FormValidationErrors
   return errors;
 }
 
+export function validateOwnRequestEdit(
+  input: OwnRequestEditPatch,
+  type: RequestType,
+  hasExistingFile: boolean,
+): FormValidationErrors {
+  const errors: FormValidationErrors = {};
+  if (input.fullName.trim().length < 2) {
+    errors.fullName = 'Укажите ФИО полностью (минимум 2 символа)';
+  }
+  if (!isValidBirthDate(input.birthDate)) {
+    errors.birthDate = 'Укажите корректную дату рождения';
+  }
+  if (!isValidEmail(input.portalEmail)) {
+    errors.portalEmail = 'Укажите корректную почту с образовательного портала';
+  }
+  if (!input.gradeClass.trim()) {
+    errors.gradeClass = 'Укажите класс (например, 5А, 7Г, 10-ФМ)';
+  }
+  if (input.hasHomeroom && !input.homeroomClass.trim()) {
+    errors.homeroomClass = 'Укажите класс для классного руководства';
+  }
+  if (!input.subject.trim()) {
+    errors.subject =
+      type === 'subject_change'
+        ? 'Укажите новый предмет (на какой заменяем)'
+        : 'Укажите предмет';
+  }
+  if (type === 'subject_change') {
+    const fromTrimmed = (input.fromSubject ?? '').trim();
+    const toTrimmed = input.subject.trim();
+    if (!fromTrimmed) {
+      errors.fromSubject = 'Укажите, какой предмет заменяется в журнале';
+    } else if (toTrimmed && normalizeText(fromTrimmed) === normalizeText(toTrimmed)) {
+      errors.fromSubject = 'Старый и новый предметы не должны совпадать';
+    }
+    const appUrl = (input.applicationUrl ?? '').trim();
+    if (appUrl && !isValidUrl(appUrl)) {
+      errors.application = 'Ссылка на заявление должна начинаться с https:// или http://';
+    } else if (!hasExistingFile && !appUrl) {
+      errors.application = 'Сохраните ссылку на заявление учителя или прикреплённый файл';
+    }
+  }
+  if (!input.period.trim()) {
+    errors.period = 'Укажите учебный период';
+  }
+  return errors;
+}
+
 export function validateNewAdmin(input: NewAdminInput): AdminFormErrors {
   const errors: AdminFormErrors = {};
   if (input.fullName.trim().length < 2) {
@@ -176,6 +226,12 @@ export function filterAndSortRequests(
         return false;
       }
       if (filters.subject !== 'all' && req.subject !== filters.subject) {
+        return false;
+      }
+      if (filters.type && filters.type !== 'all' && req.type !== filters.type) {
+        return false;
+      }
+      if (filters.urgentOnly && !req.urgent) {
         return false;
       }
       if (!q) return true;
@@ -272,6 +328,40 @@ export function computeAdminStats(
   return Array.from(map.entries())
     .map(([admin, counts]) => ({ admin, ...counts }))
     .sort((a, b) => b.issued - a.issued || b.inProgress - a.inProgress);
+}
+
+export interface TypeBreakdownRow {
+  type: RequestType;
+  total: number;
+  open: number;
+  issued: number;
+  rejected: number;
+}
+
+const REQUEST_TYPE_ORDER: RequestType[] = [
+  'new_journal',
+  'subject_change',
+  'replacement',
+  'access_restore',
+  'correction',
+];
+
+export function computeTypeBreakdown(requests: JournalRequest[]): TypeBreakdownRow[] {
+  const map = new Map<RequestType, TypeBreakdownRow>();
+  for (const type of REQUEST_TYPE_ORDER) {
+    map.set(type, { type, total: 0, open: 0, issued: 0, rejected: 0 });
+  }
+  for (const req of requests) {
+    const row = map.get(req.type);
+    if (!row) continue;
+    row.total += 1;
+    if (req.status === 'new' || req.status === 'in_progress') row.open += 1;
+    else if (req.status === 'issued') row.issued += 1;
+    else if (req.status === 'rejected') row.rejected += 1;
+  }
+  return REQUEST_TYPE_ORDER.map((type) => map.get(type)!).sort(
+    (a, b) => b.total - a.total || b.open - a.open,
+  );
 }
 
 export interface SchoolOverview extends PortalStats {
@@ -412,6 +502,18 @@ export function formatShortDate(isoDate: string): string {
   }).format(date);
 }
 
+export function formatWaitingAge(isoDate: string, referenceNowMs = Date.now()): string {
+  const createdMs = Date.parse(isoDate);
+  if (Number.isNaN(createdMs)) return '';
+  const diffMin = Math.max(0, Math.floor((referenceNowMs - createdMs) / 60000));
+  if (diffMin < 1) return 'только что';
+  if (diffMin < 60) return `${diffMin} мин`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours} ч`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays} дн.`;
+}
+
 export function formatBirthDate(isoDate: string): string {
   if (!DATE_REGEX.test(isoDate)) return '—';
   const [y, m, d] = isoDate.split('-');
@@ -430,8 +532,12 @@ function escapeCsvCell(value: string): string {
   return `"${safe}"`;
 }
 
-export function exportRequestsToCsv(requests: JournalRequest[]): string {
+export function exportRequestsToCsv(
+  requests: JournalRequest[],
+  schoolLabels?: Record<SchoolId, string>,
+): string {
   const headers = [
+    ...(schoolLabels ? ['Школа'] : []),
     'Номер',
     'Статус',
     'ФИО',
@@ -451,6 +557,7 @@ export function exportRequestsToCsv(requests: JournalRequest[]): string {
   ];
 
   const rows = requests.map((req) => [
+    ...(schoolLabels ? [schoolLabels[normalizeSchoolId(req.schoolId)] ?? req.schoolId] : []),
     req.displayCode,
     STATUS_LABELS[req.status],
     req.fullName,

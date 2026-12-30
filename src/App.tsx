@@ -35,14 +35,17 @@ import {
   subscribeRequests,
   subscribeSchoolProfiles,
   updateJournalRequest,
+  updateOwnJournalRequest,
 } from './firebase/repository';
 import type {
   AdminMember,
   JournalRequest,
   NewAdminInput,
   NewRequestInput,
+  OwnRequestEditPatch,
   QueueLayout,
   RequestStatus,
+  RequestType,
   UserRole,
   ViewSection,
 } from './types/journal';
@@ -118,6 +121,8 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState<RequestStatus | 'all'>('all');
   const [gradeFilter, setGradeFilter] = useState<string>('all');
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
+  const [typeFilter, setTypeFilter] = useState<RequestType | 'all'>('all');
+  const [urgentOnly, setUrgentOnly] = useState<boolean>(false);
 
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -438,8 +443,10 @@ export default function App() {
         status: statusFilter,
         gradeClass: gradeFilter,
         subject: subjectFilter,
+        type: typeFilter,
+        urgentOnly,
       }),
-    [requests, query, statusFilter, gradeFilter, subjectFilter],
+    [requests, query, statusFilter, gradeFilter, subjectFilter, typeFilter, urgentOnly],
   );
 
   const selectedRequest = useMemo(
@@ -456,6 +463,8 @@ export default function App() {
     setStatusFilter('all');
     setGradeFilter('all');
     setSubjectFilter('all');
+    setTypeFilter('all');
+    setUrgentOnly(false);
     setQuery('');
     showToast(`Открыта школа: ${schools[nextId].name}`);
   };
@@ -472,6 +481,8 @@ export default function App() {
     setStatusFilter('all');
     setGradeFilter('all');
     setSubjectFilter('all');
+    setTypeFilter('all');
+    setUrgentOnly(false);
     setQuery('');
     showToast(`Заявка ${created.displayCode} отправлена`);
     if (activeSection === 'my_requests') {
@@ -538,9 +549,19 @@ export default function App() {
     showToast('Изменения сохранены');
   };
 
+  const handleEditOwnRequest = async (
+    id: string,
+    patch: OwnRequestEditPatch,
+    isSubjectChange: boolean,
+  ) => {
+    if (!user) return;
+    await updateOwnJournalRequest(id, patch, isSubjectChange, user, currentUserLabel);
+    showToast('Правки сохранены');
+  };
+
   const handleDeleteRequest = async (id: string, hasAttachment = false) => {
     await deleteJournalRequest(id, hasAttachment);
-    showToast('Заявка удалена');
+    showToast(isAdmin ? 'Заявка удалена' : 'Заявка отозвана');
   };
 
   const handleAddAdmin = async (input: NewAdminInput) => {
@@ -559,6 +580,8 @@ export default function App() {
     setStatusFilter('all');
     setGradeFilter('all');
     setSubjectFilter('all');
+    setTypeFilter('all');
+    setUrgentOnly(false);
   };
 
   if (!authReady) {
@@ -957,6 +980,10 @@ export default function App() {
                 onChangeGradeFilter={setGradeFilter}
                 subjectFilter={subjectFilter}
                 onChangeSubjectFilter={setSubjectFilter}
+                typeFilter={typeFilter}
+                onChangeTypeFilter={setTypeFilter}
+                urgentOnly={urgentOnly}
+                onChangeUrgentOnly={setUrgentOnly}
                 onResetFilters={handleResetFilters}
                 onOpenRequest={(req) => setSelectedRequestId(req.id)}
                 onQuickTake={handleQuickTake}
@@ -1013,10 +1040,12 @@ export default function App() {
       <RequestDrawer
         request={selectedRequest}
         role={role}
+        currentUserUid={user.uid}
         admins={admins}
         currentUserLabel={currentUserLabel}
         onClose={() => setSelectedRequestId(null)}
         onUpdate={handleUpdateRequest}
+        onEditOwnRequest={handleEditOwnRequest}
         onDelete={handleDeleteRequest}
       />
 

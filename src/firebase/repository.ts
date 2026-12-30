@@ -28,6 +28,7 @@ import type {
   JournalRequest,
   NewAdminInput,
   NewRequestInput,
+  OwnRequestEditPatch,
   RequestAttachment,
   RequestStatus,
 } from '../types/journal';
@@ -471,6 +472,57 @@ export async function updateJournalRequest(
       authorUid: currentUser.uid,
       authorName: actorName.trim().slice(0, 140) || currentUser.email || 'Администратор',
       text: historyText.slice(0, 500),
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateOwnJournalRequest(
+  requestId: string,
+  patch: OwnRequestEditPatch,
+  isSubjectChange: boolean,
+  currentUser: User,
+  actorName: string,
+): Promise<void> {
+  const path = `requests/${requestId}`;
+  const historyId = generateDocId('h');
+
+  try {
+    const batch = writeBatch(db);
+    const reqRef = doc(db, 'requests', requestId);
+    const historyRef = doc(db, 'requests', requestId, 'history', historyId);
+
+    const payload: Record<string, unknown> = {
+      fullName: patch.fullName.trim().slice(0, 140),
+      birthDate: patch.birthDate.trim(),
+      portalEmail: patch.portalEmail.trim().slice(0, 180),
+      contact: patch.contact.trim().slice(0, 120),
+      gradeClass: patch.gradeClass.trim().slice(0, 40),
+      hasHomeroom: patch.hasHomeroom,
+      homeroomClass: patch.hasHomeroom ? patch.homeroomClass.trim().slice(0, 40) : '',
+      subject: patch.subject.trim().slice(0, 80),
+      period: patch.period.trim().slice(0, 60),
+      urgent: patch.urgent,
+      comment: patch.comment.trim().slice(0, 1000),
+      updatedAt: serverTimestamp(),
+    };
+
+    if (isSubjectChange) {
+      payload.fromSubject = (patch.fromSubject ?? '').trim().slice(0, 80);
+      payload.applicationUrl = (patch.applicationUrl ?? '').trim().slice(0, 500);
+    }
+
+    batch.update(reqRef, payload);
+
+    batch.set(historyRef, {
+      authorUid: currentUser.uid,
+      authorName:
+        actorName.trim().slice(0, 140) || patch.fullName.trim().slice(0, 140) || currentUser.email || 'Учитель',
+      text: 'Учитель отредактировал(а) новую заявку',
       createdAt: serverTimestamp(),
     });
 

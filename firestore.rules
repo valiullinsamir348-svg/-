@@ -306,14 +306,32 @@ service cloud.firestore {
             && existing().status == 'new'
             && incoming().status == 'new'
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'contact', 'comment', 'urgent', 'hasHomeroom', 'homeroomClass', 'updatedAt'
+              'fullName', 'birthDate', 'portalEmail', 'contact',
+              'gradeClass', 'hasHomeroom', 'homeroomClass',
+              'subject', 'fromSubject', 'period', 'urgent', 'comment',
+              'applicationUrl', 'updatedAt'
             ])
+            && (
+              existing().type != 'subject_change'
+              || (
+                ('fromSubject' in incoming())
+                && incoming().fromSubject.size() >= 1
+                && incoming().fromSubject.lower() != incoming().subject.lower()
+                && (
+                  (('applicationUrl' in incoming()) && incoming().applicationUrl.size() >= 8)
+                  || (('applicationFileName' in existing()) && existing().applicationFileName.size() >= 1)
+                )
+              )
+            )
           )
         );
 
       allow delete: if isSignedInWithEmail()
         && isValidId(requestId)
-        && isAdminForSchool(docSchoolId(existing()));
+        && (
+          isAdminForSchool(docSchoolId(existing()))
+          || (existing().ownerUid == request.auth.uid && existing().status == 'new')
+        );
 
       // ---------- /requests/{requestId}/history/{entryId} ----------
       match /history/{entryId} {
@@ -373,7 +391,13 @@ service cloud.firestore {
         allow delete: if isSignedInWithEmail()
           && isValidId(requestId)
           && attId == 'application'
-          && isAdminForSchool(docSchoolId(get(/databases/$(database)/documents/requests/$(requestId)).data));
+          && (
+            isAdminForSchool(docSchoolId(get(/databases/$(database)/documents/requests/$(requestId)).data))
+            || (
+              get(/databases/$(database)/documents/requests/$(requestId)).data.ownerUid == request.auth.uid
+              && get(/databases/$(database)/documents/requests/$(requestId)).data.status == 'new'
+            )
+          );
       }
     }
   }

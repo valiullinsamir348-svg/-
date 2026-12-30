@@ -9,6 +9,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   where,
   writeBatch,
   type Unsubscribe,
@@ -24,10 +25,13 @@ import {
 } from './client';
 import type {
   AdminMember,
+  BlockedUser,
   HistoryEntry,
   JournalRequest,
   NewAdminInput,
   NewRequestInput,
+  RegisteredUser,
+  RequestAttachment,
   RequestStatus,
 } from '../types/journal';
 import { generateDisplayCode, generateDocId } from '../utils/journalLogic';
@@ -79,7 +83,12 @@ function mapRequestDoc(id: string, data: Record<string, unknown>): JournalReques
     hasHomeroom: Boolean(data.hasHomeroom),
     homeroomClass: String(data.homeroomClass ?? ''),
     subject: String(data.subject ?? ''),
+    fromSubject: data.fromSubject ? String(data.fromSubject) : '',
     type: (data.type as JournalRequest['type']) ?? 'new_journal',
+    applicationUrl: data.applicationUrl ? String(data.applicationUrl) : '',
+    applicationFileName: data.applicationFileName ? String(data.applicationFileName) : '',
+    applicationFileSize:
+      typeof data.applicationFileSize === 'number' ? data.applicationFileSize : 0,
     period: String(data.period ?? ''),
     urgent: Boolean(data.urgent),
     comment: String(data.comment ?? ''),
@@ -91,6 +100,28 @@ function mapRequestDoc(id: string, data: Record<string, unknown>): JournalReques
     adminNote: String(data.adminNote ?? ''),
     createdAt: toIsoString(data.createdAt),
     updatedAt: toIsoString(data.updatedAt),
+  };
+}
+
+function mapBlockedDoc(id: string, data: Record<string, unknown>): BlockedUser {
+  return {
+    id,
+    email: String(data.email ?? '').toLowerCase(),
+    fullName: String(data.fullName ?? ''),
+    reason: String(data.reason ?? ''),
+    blockedByUid: String(data.blockedByUid ?? ''),
+    blockedAt: toIsoString(data.blockedAt),
+  };
+}
+
+function mapRegisteredUserDoc(id: string, data: Record<string, unknown>): RegisteredUser {
+  return {
+    uid: String(data.uid ?? id),
+    email: String(data.email ?? '').toLowerCase(),
+    fullName: String(data.fullName ?? ''),
+    schoolId: normalizeSchoolId(data.schoolId),
+    registeredAt: toIsoString(data.registeredAt),
+    lastSeenAt: toIsoString(data.lastSeenAt),
   };
 }
 
@@ -229,6 +260,7 @@ export function subscribeAdmins(
   isDirector: boolean,
   onData: (admins: AdminMember[]) => void,
   onError: (err: unknown) => void,
+  onAllData?: (allAdmins: AdminMember[]) => void,
 ): Unsubscribe {
   const path = 'admins';
   const q = isDirector
@@ -238,10 +270,14 @@ export function subscribeAdmins(
   return onSnapshot(
     q,
     (snapshot) => {
-      const items = snapshot.docs
-        .map((d) => mapAdminDoc(d.id, d.data() as Record<string, unknown>))
-        .filter((a) => a.schoolId === schoolId);
-      items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const allItems = snapshot.docs.map((d) =>
+        mapAdminDoc(d.id, d.data() as Record<string, unknown>),
+      );
+      allItems.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      if (isDirector && onAllData) {
+        onAllData(allItems);
+      }
+      const items = allItems.filter((a) => a.schoolId === schoolId);
       onData(items);
     },
     (error) => {
@@ -249,6 +285,151 @@ export function subscribeAdmins(
       handleFirestoreError(error, OperationType.LIST, path);
     },
   );
+}
+
+export async function checkOwnBlockedStatus(email: string): Promise<BlockedUser | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized || isDirectorEmail(normalized)) return null;
+  const key = emailToDocKey(normalized);
+  if (key.length > 128) return null;
+  try {
+    const snap = await getDoc(doc(db, 'blocked_users', key));
+    if (!snap.exists()) return null;
+    return mapBlockedDoc(snap.id, snap.data() as Record<string, unknown>);
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeBlockedUsers(
+  onData: (items: BlockedUser[]) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const path = 'blocked_users';
+  const q = query(collection(db, path), limit(250));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items = snapshot.docs.map((d) =>
+        mapBlockedDoc(d.id, d.data() as Record<string, unknown>),
+      );
+      items.sort((a, b) => b.blockedAt.localeCompare(a.blockedAt));
+      onData(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export async function syncRegisteredUser(
+  currentUser: User,
+  schoolId: SchoolId,
+  fullNameOverride = '',
+): Promise<boolean> {
+  const email = (currentUser.email ?? '').trim().toLowerCase();
+  if (!email || !currentUser.uid) return false;
+  const nextFullName = (fullNameOverride || currentUser.displayName || '').trim().slice(0, 140);
+  const ref = doc(db, 'registered_users', currentUser.uid);
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        uid: currentUser.uid,
+        email: email.slice(0, 180),
+        fullName: nextFullName,
+        schoolId,
+        registeredAt: serverTimestamp(),
+        lastSeenAt: serverTimestamp(),
+      });
+      return true;
+    }
+
+    const data = snap.data() as Record<string, unknown>;
+    const existingName = String(data.fullName ?? '').trim();
+    const existingSchool = normalizeSchoolId(data.schoolId);
+    const patch: Record<string, unknown> = {};
+
+    if (nextFullName && nextFullName !== existingName) {
+      patch.fullName = nextFullName;
+    }
+    if (schoolId !== existingSchool) {
+      patch.schoolId = schoolId;
+    }
+
+    if (Object.keys(patch).length > 0) {
+      patch.lastSeenAt = serverTimestamp();
+      await updateDoc(ref, patch);
+    }
+    return true;
+  } catch (error) {
+    // Non-blocking: never prevent teacher login or signup if sync fails.
+    console.warn('Could not sync registered_users record:', error);
+    return false;
+  }
+}
+
+export function subscribeRegisteredUsers(
+  onData: (items: RegisteredUser[]) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const path = 'registered_users';
+  const q = query(collection(db, path), limit(250));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items = snapshot.docs.map((d) =>
+        mapRegisteredUserDoc(d.id, d.data() as Record<string, unknown>),
+      );
+      items.sort((a, b) => b.registeredAt.localeCompare(a.registeredAt));
+      onData(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export async function blockUserByEmail(
+  emailRaw: string,
+  fullName: string,
+  reason: string,
+  currentUser: User,
+): Promise<string> {
+  const email = emailRaw.trim().toLowerCase();
+  if (isDirectorEmail(email)) {
+    throw new Error('Нельзя заблокировать аккаунт главного директора');
+  }
+  const key = emailToDocKey(email);
+  if (key.length > 128) {
+    throw new Error('Слишком длинный адрес почты');
+  }
+  const path = `blocked_users/${key}`;
+  try {
+    await setDoc(doc(db, 'blocked_users', key), {
+      email: email.slice(0, 180),
+      fullName: fullName.trim().slice(0, 140),
+      reason: reason.trim().slice(0, 300),
+      blockedByUid: currentUser.uid,
+      blockedAt: serverTimestamp(),
+    });
+    return key;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function unblockUserByEmail(emailRaw: string): Promise<void> {
+  const key = emailToDocKey(emailRaw);
+  const path = `blocked_users/${key}`;
+  try {
+    await deleteDoc(doc(db, 'blocked_users', key));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 export async function createAdminMember(
@@ -341,7 +522,7 @@ export async function createJournalRequest(
     const reqRef = doc(db, 'requests', reqId);
     const historyRef = doc(db, 'requests', reqId, 'history', historyId);
 
-    batch.set(reqRef, {
+    const payload: Record<string, unknown> = {
       schoolId,
       displayCode,
       ownerUid: currentUser.uid,
@@ -366,12 +547,41 @@ export async function createJournalRequest(
       adminNote: '',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+
+    if (input.type === 'subject_change') {
+      payload.fromSubject = (input.fromSubject ?? '').trim().slice(0, 80);
+      const appUrl = (input.applicationUrl ?? '').trim().slice(0, 500);
+      if (appUrl) {
+        payload.applicationUrl = appUrl;
+      }
+      if (input.attachment) {
+        payload.applicationFileName = input.attachment.fileName.trim().slice(0, 160);
+        payload.applicationFileSize = Math.min(Math.max(1, input.attachment.sizeBytes), 350000);
+      }
+    }
+
+    batch.set(reqRef, payload);
+
+    if (input.type === 'subject_change' && input.attachment) {
+      const attRef = doc(db, 'requests', reqId, 'attachments', 'application');
+      batch.set(attRef, {
+        ownerUid: currentUser.uid,
+        fileName: input.attachment.fileName.trim().slice(0, 160),
+        mimeType: input.attachment.mimeType,
+        sizeBytes: Math.min(Math.max(1, input.attachment.sizeBytes), 350000),
+        dataUrl: input.attachment.dataUrl,
+        createdAt: serverTimestamp(),
+      });
+    }
 
     batch.set(historyRef, {
       authorUid: currentUser.uid,
       authorName: input.fullName.trim().slice(0, 140),
-      text: 'Создана заявка на журнал',
+      text:
+        input.type === 'subject_change'
+          ? `Создана заявка на замену предмета: ${(input.fromSubject ?? '').trim()} → ${input.subject.trim()}`
+          : 'Создана заявка на журнал',
       createdAt: serverTimestamp(),
     });
 
@@ -379,6 +589,28 @@ export async function createJournalRequest(
     return { id: reqId, displayCode };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchRequestAttachment(
+  requestId: string,
+): Promise<RequestAttachment | null> {
+  const path = `requests/${requestId}/attachments/application`;
+  try {
+    const snap = await getDoc(doc(db, 'requests', requestId, 'attachments', 'application'));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Record<string, unknown>;
+    return {
+      id: snap.id,
+      ownerUid: String(data.ownerUid ?? ''),
+      fileName: String(data.fileName ?? 'zayavlenie'),
+      mimeType: (data.mimeType as RequestAttachment['mimeType']) ?? 'image/jpeg',
+      sizeBytes: typeof data.sizeBytes === 'number' ? data.sizeBytes : 0,
+      dataUrl: String(data.dataUrl ?? ''),
+      createdAt: toIsoString(data.createdAt),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
@@ -423,9 +655,15 @@ export async function updateJournalRequest(
   }
 }
 
-export async function deleteJournalRequest(requestId: string): Promise<void> {
+export async function deleteJournalRequest(
+  requestId: string,
+  hasAttachment = false,
+): Promise<void> {
   const path = `requests/${requestId}`;
   try {
+    if (hasAttachment) {
+      await deleteDoc(doc(db, 'requests', requestId, 'attachments', 'application'));
+    }
     await deleteDoc(doc(db, 'requests', requestId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);

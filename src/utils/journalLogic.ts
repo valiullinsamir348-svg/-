@@ -1,9 +1,13 @@
 import { REQUEST_TYPE_LABELS, STATUS_LABELS } from '../data/constants';
 import type {
+  AdminMember,
+  BlockedUser,
   JournalRequest,
   NewAdminInput,
   NewRequestInput,
+  ParticipantRecord,
   PortalStats,
+  RegisteredUser,
   RequestFilters,
   RequestStatus,
 } from '../types/journal';
@@ -16,6 +20,8 @@ export interface FormValidationErrors {
   gradeClass?: string;
   homeroomClass?: string;
   subject?: string;
+  fromSubject?: string;
+  application?: string;
   period?: string;
   pdConsent?: string;
 }
@@ -89,7 +95,27 @@ export function validateNewRequest(input: NewRequestInput): FormValidationErrors
     errors.homeroomClass = 'Укажите класс для классного руководства';
   }
   if (!input.subject.trim()) {
-    errors.subject = 'Укажите предмет';
+    errors.subject =
+      input.type === 'subject_change'
+        ? 'Укажите новый предмет (на какой заменяем)'
+        : 'Укажите предмет';
+  }
+  if (input.type === 'subject_change') {
+    const fromTrimmed = (input.fromSubject ?? '').trim();
+    const toTrimmed = input.subject.trim();
+    if (!fromTrimmed) {
+      errors.fromSubject = 'Укажите, какой предмет заменяется в журнале';
+    } else if (toTrimmed && normalizeText(fromTrimmed) === normalizeText(toTrimmed)) {
+      errors.fromSubject = 'Старый и новый предметы не должны совпадать';
+    }
+    const appUrl = (input.applicationUrl ?? '').trim();
+    const hasFile = Boolean(input.attachment);
+    if (appUrl && !isValidUrl(appUrl)) {
+      errors.application = 'Ссылка на заявление должна начинаться с https:// или http://';
+    } else if (!hasFile && !appUrl) {
+      errors.application =
+        'Прикрепите заявление учителя на замену предмета (фото / PDF) или укажите ссылку на него';
+    }
   }
   if (!input.period.trim()) {
     errors.period = 'Укажите учебный период';
@@ -164,10 +190,12 @@ export function filterAndSortRequests(
         req.contact,
         req.gradeClass,
         req.homeroomClass,
+        req.fromSubject ?? '',
         req.subject,
         req.period,
         req.assignee,
         req.comment,
+        req.applicationFileName ?? '',
         REQUEST_TYPE_LABELS[req.type],
       ]
         .join(' ')
@@ -306,6 +334,108 @@ export function normalizeVkUrl(raw: string): string | null {
   return null;
 }
 
+export function formatRequestSubject(req: Pick<JournalRequest, 'type' | 'fromSubject' | 'subject'>): string {
+  if (req.type === 'subject_change' && req.fromSubject?.trim()) {
+    return `${req.fromSubject.trim()} → ${req.subject}`;
+  }
+  return req.subject;
+}
+
+export function buildParticipantsRegistry(
+  requests: JournalRequest[],
+  admins: AdminMember[],
+  blockedUsers: BlockedUser[],
+  registeredUsers: RegisteredUser[] = [],
+): ParticipantRecord[] {
+  const map = new Map<string, ParticipantRecord>();
+  const blockedMap = new Map<string, BlockedUser>();
+  for (const entry of blockedUsers) {
+    blockedMap.set(entry.email.trim().toLowerCase(), entry);
+  }
+
+  const getOrCreate = (emailRaw: string, fullName: string): ParticipantRecord | null => {
+    const email = emailRaw.trim().toLowerCase();
+    if (!email) return null;
+    const existing = map.get(email);
+    if (existing) {
+      if (!existing.fullName && fullName.trim()) {
+        existing.fullName = fullName.trim();
+      }
+      return existing;
+    }
+    const created: ParticipantRecord = {
+      email,
+      fullName: fullName.trim(),
+      schoolIds: [],
+      isAdmin: false,
+      requestCount: 0,
+      openCount: 0,
+      rejectedCount: 0,
+      lastActivityAt: '',
+      blocked: blockedMap.get(email) ?? null,
+    };
+    map.set(email, created);
+    return created;
+  };
+
+  const addSchool = (rec: ParticipantRecord, schoolId: SchoolId) => {
+    if (!rec.schoolIds.includes(schoolId)) {
+      rec.schoolIds.push(schoolId);
+    }
+  };
+
+  const bumpActivity = (rec: ParticipantRecord, iso: string) => {
+    if (iso && iso > rec.lastActivityAt) {
+      rec.lastActivityAt = iso;
+    }
+  };
+
+  for (const req of requests) {
+    const rec = getOrCreate(req.ownerEmail, req.fullName);
+    if (!rec) continue;
+    rec.fullName = req.fullName.trim() || rec.fullName;
+    addSchool(rec, normalizeSchoolId(req.schoolId));
+    rec.requestCount += 1;
+    if (req.status === 'new' || req.status === 'in_progress') rec.openCount += 1;
+    if (req.status === 'rejected') rec.rejectedCount += 1;
+    bumpActivity(rec, req.updatedAt || req.createdAt);
+  }
+
+  for (const admin of admins) {
+    const rec = getOrCreate(admin.loginEmail, admin.fullName);
+    if (!rec) continue;
+    if (!rec.fullName && admin.fullName.trim()) {
+      rec.fullName = admin.fullName.trim();
+    }
+    rec.isAdmin = true;
+    addSchool(rec, normalizeSchoolId(admin.schoolId));
+    bumpActivity(rec, admin.updatedAt || admin.createdAt);
+  }
+
+  for (const regUser of registeredUsers) {
+    const rec = getOrCreate(regUser.email, regUser.fullName);
+    if (!rec) continue;
+    if (!rec.fullName && regUser.fullName.trim()) {
+      rec.fullName = regUser.fullName.trim();
+    }
+    addSchool(rec, normalizeSchoolId(regUser.schoolId));
+    bumpActivity(rec, regUser.lastSeenAt || regUser.registeredAt);
+  }
+
+  for (const blocked of blockedUsers) {
+    const rec = getOrCreate(blocked.email, blocked.fullName);
+    if (!rec) continue;
+    rec.blocked = blocked;
+    bumpActivity(rec, blocked.blockedAt);
+  }
+
+  return Array.from(map.values()).sort((a, b) => {
+    if (Boolean(a.blocked) !== Boolean(b.blocked)) return a.blocked ? -1 : 1;
+    if (a.requestCount !== b.requestCount) return b.requestCount - a.requestCount;
+    return (b.lastActivityAt || '').localeCompare(a.lastActivityAt || '');
+  });
+}
+
 export function formatChatReply(req: JournalRequest): string {
   const header =
     req.status === 'issued'
@@ -318,7 +448,7 @@ export function formatChatReply(req: JournalRequest): string {
     header,
     `ФИО: ${req.fullName}`,
     `Почта обр. портала: ${req.portalEmail}`,
-    `Класс и предмет: ${req.gradeClass} — ${req.subject} (${req.period})`,
+    `Класс и предмет: ${req.gradeClass} — ${formatRequestSubject(req)} (${req.period})`,
   ];
 
   if (req.contact.trim()) {
@@ -351,9 +481,18 @@ export function formatJournalCreationData(req: JournalRequest): string {
   if (req.hasHomeroom && req.homeroomClass.trim()) {
     lines.push(`Классное руководство: ${req.homeroomClass.trim()}`);
   }
-  lines.push(`Предмет: ${req.subject}`);
+  if (req.type === 'subject_change' && req.fromSubject?.trim()) {
+    lines.push(`Замена предмета: ${req.fromSubject.trim()} → ${req.subject}`);
+  } else {
+    lines.push(`Предмет: ${req.subject}`);
+  }
   lines.push(`Период: ${req.period}`);
   lines.push(`Тип запроса: ${REQUEST_TYPE_LABELS[req.type]}`);
+  if (req.applicationFileName?.trim()) {
+    lines.push(`Заявление учителя: ${req.applicationFileName.trim()}`);
+  } else if (req.applicationUrl?.trim()) {
+    lines.push(`Ссылка на заявление: ${req.applicationUrl.trim()}`);
+  }
   if (req.contact.trim()) {
     lines.push(`VK ID: ${req.contact.trim()}`);
   }
@@ -418,7 +557,7 @@ export function exportRequestsToCsv(requests: JournalRequest[]): string {
     req.contact,
     req.gradeClass,
     req.hasHomeroom ? req.homeroomClass : '',
-    req.subject,
+    formatRequestSubject(req),
     REQUEST_TYPE_LABELS[req.type],
     req.period,
     req.pdConsent

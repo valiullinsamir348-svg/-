@@ -178,10 +178,29 @@
           "maxLength": 80,
           "description": "Subject name."
         },
+        "fromSubject": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Original subject being replaced when type is subject_change."
+        },
         "type": {
           "type": "string",
-          "enum": ["new_journal", "replacement", "access_restore", "correction"],
+          "enum": ["new_journal", "replacement", "subject_change", "access_restore", "correction"],
           "description": "Type of journal request."
+        },
+        "applicationUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional external link (http/https) to teacher's signed replacement application."
+        },
+        "applicationFileName": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Metadata filename of attached replacement statement stored in subcollection."
+        },
+        "applicationFileSize": {
+          "type": "integer",
+          "description": "Size in bytes of attached replacement statement (max 350000)."
         },
         "period": {
           "type": "string",
@@ -292,6 +311,122 @@
         }
       },
       "required": ["authorUid", "authorName", "text", "createdAt"]
+    },
+    "RequestAttachment": {
+      "title": "RequestAttachment",
+      "description": "Immutable replacement application file attached to a subject_change journal request.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the teacher who attached the statement."
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Original filename."
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp", "application/pdf"],
+          "description": "Validated attachment MIME type."
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "description": "Encoded/compressed byte size (max 350000)."
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 500000,
+          "description": "Base64 data URL of compressed image or PDF statement."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["ownerUid", "fileName", "mimeType", "sizeBytes", "dataUrl", "createdAt"]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "Director-managed blacklist entry blocking an email account from submitting requests.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180,
+          "description": "Normalized lowercase blocked email address."
+        },
+        "fullName": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Known full name (optional)."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 300,
+          "description": "Reason for blocking (e.g., spam, blacklist)."
+        },
+        "blockedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Director UID who created the block."
+        },
+        "blockedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the block."
+        }
+      },
+      "required": ["email", "fullName", "reason", "blockedByUid", "blockedAt"]
+    },
+    "RegisteredUser": {
+      "title": "RegisteredUser",
+      "description": "Minimal profile recorded immediately on signup so the chief director sees all registered accounts.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the user."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180,
+          "description": "Normalized lowercase sign-in email."
+        },
+        "fullName": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Display name provided at registration."
+        },
+        "schoolId": {
+          "type": "string",
+          "enum": ["sosh19", "school2"],
+          "description": "School workspace the user signed up/in from."
+        },
+        "registeredAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of first recorded signup."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last sign-in sync."
+        }
+      },
+      "required": ["uid", "email", "fullName", "schoolId", "registeredAt", "lastSeenAt"]
     }
   },
   "firestore": {
@@ -303,6 +438,14 @@
       "schema": { "$ref": "#/entities/AdminMember" },
       "description": "Authorized administrators keyed by {schoolId}__{encodedEmail} (legacy {encodedEmail} docs still supported)."
     },
+    "/blocked_users/{blockKey}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "Director-only blacklist keyed by normalized emailKey(email)."
+    },
+    "/registered_users/{uid}": {
+      "schema": { "$ref": "#/entities/RegisteredUser" },
+      "description": "Self-writable, director-listable registry of all registered accounts."
+    },
     "/requests/{requestId}": {
       "schema": { "$ref": "#/entities/JournalRequest" },
       "description": "Private PII-bearing journal requests visible only to the submitting teacher and administrators."
@@ -310,6 +453,10 @@
     "/requests/{requestId}/history/{entryId}": {
       "schema": { "$ref": "#/entities/RequestHistoryEntry" },
       "description": "Immutable history entries scoped to the parent journal request."
+    },
+    "/requests/{requestId}/attachments/{attId}": {
+      "schema": { "$ref": "#/entities/RequestAttachment" },
+      "description": "Immutable teacher statement file (keyed as 'application') fetched on demand."
     }
   }
 }

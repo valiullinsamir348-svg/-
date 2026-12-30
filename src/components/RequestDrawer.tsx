@@ -1,23 +1,35 @@
 import { useEffect, useState } from 'react';
-import { Check, ChevronDown, Copy, ExternalLink, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   ADMIN_NOTE_TEMPLATES,
   REQUEST_TYPE_LABELS,
   STATUS_LABELS,
   STATUS_ORDER,
 } from '../data/constants';
-import { subscribeRequestHistory } from '../firebase/repository';
+import { fetchRequestAttachment, subscribeRequestHistory } from '../firebase/repository';
 import type {
   AdminMember,
   HistoryEntry,
   JournalRequest,
+  RequestAttachment,
   RequestStatus,
   UserRole,
 } from '../types/journal';
+import { formatFileSize } from '../utils/fileAttachment';
 import {
   formatBirthDate,
   formatChatReply,
   formatJournalCreationData,
+  formatRequestSubject,
   formatShortDate,
   isValidUrl,
   normalizeVkUrl,
@@ -40,7 +52,7 @@ interface RequestDrawerProps {
     },
     historyText: string,
   ) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
+  onDelete: (id: string, hasAttachment?: boolean) => Promise<void>;
 }
 
 export function RequestDrawer({
@@ -64,6 +76,9 @@ export function RequestDrawer({
   const [showCopyPreview, setShowCopyPreview] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [attachmentData, setAttachmentData] = useState<RequestAttachment | null>(null);
+  const [attachmentLoading, setAttachmentLoading] = useState(false);
+  const [attachmentError, setAttachmentError] = useState('');
 
   useEffect(() => {
     if (request) {
@@ -77,6 +92,9 @@ export function RequestDrawer({
       setCopiedData(false);
       setShowCopyPreview(false);
       setConfirmDelete(false);
+      setAttachmentData(null);
+      setAttachmentLoading(false);
+      setAttachmentError('');
     }
   }, [request]);
 
@@ -201,6 +219,23 @@ export function RequestDrawer({
     }
   };
 
+  const handleLoadAttachment = async () => {
+    setAttachmentError('');
+    setAttachmentLoading(true);
+    try {
+      const loaded = await fetchRequestAttachment(request.id);
+      if (!loaded) {
+        setAttachmentError('Файл заявления не найден.');
+      } else {
+        setAttachmentData(loaded);
+      }
+    } catch {
+      setAttachmentError('Не удалось загрузить файл заявления.');
+    } finally {
+      setAttachmentLoading(false);
+    }
+  };
+
   const handleQuickStatus = async (nextStatus: RequestStatus, historyText: string) => {
     const trimmedUrl = journalUrl.trim();
     const trimmedNote = adminNote.trim();
@@ -277,7 +312,7 @@ export function RequestDrawer({
               id="drawer-request-title"
               className="mt-1 text-[19px] font-semibold text-[#141923] truncate"
             >
-              {request.gradeClass} · {request.subject}
+              {request.gradeClass} · {formatRequestSubject(request)}
             </h2>
           </div>
           <button
@@ -344,8 +379,10 @@ export function RequestDrawer({
                 <dd className="font-semibold text-[#141923]">{request.gradeClass}</dd>
               </div>
               <div>
-                <dt className="text-[12px] text-[#6B7280]">Предмет</dt>
-                <dd className="font-semibold text-[#141923]">{request.subject}</dd>
+                <dt className="text-[12px] text-[#6B7280]">
+                  {request.type === 'subject_change' ? 'Замена предмета' : 'Предмет'}
+                </dt>
+                <dd className="font-semibold text-[#141923]">{formatRequestSubject(request)}</dd>
               </div>
               <div>
                 <dt className="text-[12px] text-[#6B7280]">Классное руководство</dt>
@@ -404,6 +441,78 @@ export function RequestDrawer({
               })}
             </ol>
           </section>
+
+          {(request.applicationFileName || request.applicationUrl) && (
+            <section className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/65 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-[13px] font-semibold text-[#1E3A8A]">
+                <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Заявление учителя на замену предмета
+              </div>
+
+              {request.applicationUrl && (
+                <a
+                  href={request.applicationUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#93C5FD] bg-white px-3 py-1.5 text-[13px] font-medium text-[#1D4ED8] hover:bg-[#DBEAFE]/60"
+                >
+                  Открыть ссылку на заявление
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </a>
+              )}
+
+              {request.applicationFileName && (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#1E3A8A]">
+                    <span className="font-medium break-all">
+                      {request.applicationFileName}
+                      {request.applicationFileSize
+                        ? ` (${formatFileSize(request.applicationFileSize)})`
+                        : ''}
+                    </span>
+                    {!attachmentData && (
+                      <button
+                        type="button"
+                        disabled={attachmentLoading}
+                        onClick={() => void handleLoadAttachment()}
+                        className="rounded-md bg-[#1D4ED8] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#1E40AF] disabled:opacity-60 whitespace-nowrap"
+                      >
+                        {attachmentLoading ? 'Загрузка...' : 'Открыть заявление'}
+                      </button>
+                    )}
+                  </div>
+
+                  {attachmentError && (
+                    <p role="alert" className="text-[12px] font-medium text-[#B91C1C]">
+                      {attachmentError}
+                    </p>
+                  )}
+
+                  {attachmentData && (
+                    <div className="space-y-2">
+                      {attachmentData.mimeType.startsWith('image/') && (
+                        <div className="overflow-hidden rounded-md border border-[#CBD5E1] bg-white">
+                          <img
+                            src={attachmentData.dataUrl}
+                            alt={`Заявление: ${attachmentData.fileName}`}
+                            className="max-h-72 w-full object-contain"
+                          />
+                        </div>
+                      )}
+                      <a
+                        href={attachmentData.dataUrl}
+                        download={attachmentData.fileName}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[#93C5FD] bg-white px-3 py-1.5 text-[12px] font-medium text-[#1D4ED8] hover:bg-[#DBEAFE]/60"
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        Скачать файл ({attachmentData.fileName})
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
 
           <section>
             <h3 className="text-[13px] font-semibold text-[#141923]">Комментарий учителя</h3>
@@ -702,7 +811,7 @@ export function RequestDrawer({
                 <button
                   type="button"
                   onClick={() => {
-                    void onDelete(request.id);
+                    void onDelete(request.id, Boolean(request.applicationFileName));
                     onClose();
                   }}
                   className="rounded bg-[#B91C1C] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#991B1B]"

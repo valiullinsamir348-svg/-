@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Check, ChevronDown, HelpCircle, Menu, Plus } from 'lucide-react';
+import { ArrowUp, Ban, Check, ChevronDown, HelpCircle, LogOut, Menu, Plus } from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -13,6 +13,7 @@ import {
 import { AdminsView } from './components/AdminsView';
 import { ArchiveView } from './components/ArchiveView';
 import { AuthGate } from './components/AuthGate';
+import { ParticipantsView } from './components/ParticipantsView';
 import { QueueView } from './components/QueueView';
 import { RequestDrawer } from './components/RequestDrawer';
 import { RequestForm } from './components/RequestForm';
@@ -22,7 +23,9 @@ import { Sidebar } from './components/Sidebar';
 import { WinterGarland, WinterOverlay } from './components/WinterOverlay';
 import { auth } from './firebase/client';
 import {
+  blockUserByEmail,
   checkIsAdminUser,
+  checkOwnBlockedStatus,
   createAdminMember,
   createJournalRequest,
   deleteJournalRequest,
@@ -30,16 +33,22 @@ import {
   removeAdminMember,
   saveSchoolProfile,
   subscribeAdmins,
+  subscribeBlockedUsers,
+  subscribeRegisteredUsers,
   subscribeRequests,
   subscribeSchoolProfiles,
+  syncRegisteredUser,
+  unblockUserByEmail,
   updateJournalRequest,
 } from './firebase/repository';
 import type {
   AdminMember,
+  BlockedUser,
   JournalRequest,
   NewAdminInput,
   NewRequestInput,
   QueueLayout,
+  RegisteredUser,
   RequestStatus,
   UserRole,
   ViewSection,
@@ -103,6 +112,10 @@ export default function App() {
   const requestFormRef = useRef<HTMLElement | null>(null);
   const myRequestsRef = useRef<HTMLDivElement | null>(null);
   const [admins, setAdmins] = useState<AdminMember[]>([]);
+  const [allDirectorAdmins, setAllDirectorAdmins] = useState<AdminMember[]>([]);
+  const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([]);
+  const [registeredUsers, setRegisteredUsers] = useState<RegisteredUser[]>([]);
+  const [ownBlock, setOwnBlock] = useState<BlockedUser | null>(null);
   const [adminsLoading, setAdminsLoading] = useState(true);
   const [dataError, setDataError] = useState('');
   const [roleError, setRoleError] = useState('');
@@ -158,6 +171,10 @@ export default function App() {
         setRequests([]);
         setAllDirectorRequests([]);
         setAdmins([]);
+        setAllDirectorAdmins([]);
+        setBlockedUsers([]);
+        setRegisteredUsers([]);
+        setOwnBlock(null);
         setRequestsLoading(false);
         setAdminsLoading(false);
         setActiveSection('my_requests');
@@ -245,12 +262,30 @@ export default function App() {
   }, [authReady, uid, activeSchoolId, roleReady, isAdmin, isDirector]);
 
   useEffect(() => {
+    if (!authReady || !user || isDirector) {
+      setOwnBlock(null);
+      return;
+    }
+    let cancelled = false;
+    void checkOwnBlockedStatus(user.email ?? '').then((blocked) => {
+      if (!cancelled) setOwnBlock(blocked);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, isDirector]);
+
+  useEffect(() => {
     if (!authReady || !uid || !roleReady || !isAdmin) {
       setAdmins([]);
+      setAllDirectorAdmins([]);
       setAdminsLoading(false);
       return;
     }
     setAdminsLoading(true);
+    if (!isDirector) {
+      setAllDirectorAdmins([]);
+    }
     const unsub = subscribeAdmins(
       activeSchoolId,
       isDirector,
@@ -261,9 +296,56 @@ export default function App() {
       () => {
         setAdminsLoading(false);
       },
+      isDirector ? (allList) => setAllDirectorAdmins(allList) : undefined,
     );
     return unsub;
   }, [authReady, uid, activeSchoolId, roleReady, isAdmin, isDirector]);
+
+  useEffect(() => {
+    if (!authReady || !uid || !isDirector) {
+      setBlockedUsers([]);
+      return;
+    }
+    const unsub = subscribeBlockedUsers(
+      (items) => setBlockedUsers(items),
+      () => setBlockedUsers([]),
+    );
+    return unsub;
+  }, [authReady, uid, isDirector]);
+
+  useEffect(() => {
+    if (!authReady || !uid || !isDirector) {
+      setRegisteredUsers([]);
+      return;
+    }
+    const unsub = subscribeRegisteredUsers(
+      (items) => setRegisteredUsers(items),
+      () => setRegisteredUsers([]),
+    );
+    return unsub;
+  }, [authReady, uid, isDirector]);
+
+  useEffect(() => {
+    if (!authReady || !user || !uid) return;
+    const syncKey = `sosh19_reg_synced_${uid}_${activeSchoolId}`;
+    try {
+      if (window.sessionStorage.getItem(syncKey) === '1') return;
+    } catch {
+      // Ignore storage access errors and proceed with sync.
+    }
+    let cancelled = false;
+    void syncRegisteredUser(user, activeSchoolId, user.displayName ?? '').then((ok) => {
+      if (cancelled || !ok) return;
+      try {
+        window.sessionStorage.setItem(syncKey, '1');
+      } catch {
+        // Ignore storage write errors.
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, uid, activeSchoolId]);
 
   const showToast = (message: string) => {
     setToast(message);
@@ -317,6 +399,14 @@ export default function App() {
     try {
       const cred = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(cred.user, { displayName: fullName });
+      void syncRegisteredUser(cred.user, activeSchoolId, fullName).then((ok) => {
+        if (!ok) return;
+        try {
+          window.sessionStorage.setItem(`sosh19_reg_synced_${cred.user.uid}_${activeSchoolId}`, '1');
+        } catch {
+          // Ignore storage write errors.
+        }
+      });
       try {
         await sendEmailVerification(cred.user);
       } catch {
@@ -499,9 +589,20 @@ export default function App() {
     showToast('Изменения сохранены');
   };
 
-  const handleDeleteRequest = async (id: string) => {
-    await deleteJournalRequest(id);
+  const handleDeleteRequest = async (id: string, hasAttachment = false) => {
+    await deleteJournalRequest(id, hasAttachment);
     showToast('Заявка удалена');
+  };
+
+  const handleBlockUser = async (email: string, fullName: string, reason: string) => {
+    if (!user) return;
+    await blockUserByEmail(email, fullName, reason, user);
+    showToast(`Аккаунт ${email} добавлен в чёрный список`);
+  };
+
+  const handleUnblockUser = async (email: string) => {
+    await unblockUserByEmail(email);
+    showToast(`Блокировка снята: ${email}`);
   };
 
   const handleAddAdmin = async (input: NewAdminInput) => {
@@ -554,6 +655,41 @@ export default function App() {
     );
   }
 
+  if (ownBlock && !isDirector) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] px-4 py-10 text-[#141923]">
+        <div className="w-full max-w-md rounded-xl border border-[#FECACA] bg-white p-7 shadow-sm space-y-4">
+          <div className="flex items-center gap-3 text-[#BE123C]">
+            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#FEE2E2]">
+              <Ban className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h1 className="text-[18px] font-bold text-[#141923]">Доступ ограничен</h1>
+              <p className="text-[12px] text-[#6B7280]">{user.email}</p>
+            </div>
+          </div>
+          <p className="text-[14px] leading-relaxed text-[#3D4655]">
+            Ваш аккаунт внесён в чёрный список портала и не может отправлять заявки.
+          </p>
+          <div className="rounded-lg bg-[#FFF5F5] border border-[#FECACA] px-4 py-3 text-[13px] text-[#991B1B]">
+            <strong>Причина:</strong> {ownBlock.reason}
+          </div>
+          <p className="text-[12px] text-[#6B7280]">
+            Если вы считаете, что это ошибка, обратитесь к директору школы.
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#D8DCE5] bg-white px-4 py-2.5 text-[13px] font-medium text-[#141923] hover:bg-[#F3F4F6]"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            Выйти из аккаунта
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const sectionHeader: Record<ViewSection, { title: string; subtitle: string }> = {
     queue: {
       title: 'Заявки на журналы',
@@ -566,6 +702,10 @@ export default function App() {
     admins: {
       title: 'Администрация и доступ',
       subtitle: 'Выдача и отзыв прав на обработку заявок и выдачу журналов',
+    },
+    participants: {
+      title: 'Реестр участников',
+      subtitle: 'Доступно только главному директору: все пользователи обеих школ и чёрный список',
     },
     my_requests: {
       title: 'Подать заявку и мои заявки',
@@ -585,6 +725,8 @@ export default function App() {
         activeSection={activeSection}
         onSelectSection={setActiveSection}
         role={role}
+        isDirector={isDirector}
+        blockedCount={blockedUsers.length}
         userEmail={user.email ?? ''}
         userName={user.displayName ?? ''}
         openCount={openCount}
@@ -790,6 +932,17 @@ export default function App() {
                           aria-hidden="true"
                         />
                         <span>
+                          Для типа запроса <strong>«Замена предмета в журнале»</strong> укажите
+                          старый и новый предметы и прикрепите заявление учителя (фото, PDF или
+                          ссылку).
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <Check
+                          className="h-4 w-4 shrink-0 mt-0.5 text-[#059669]"
+                          aria-hidden="true"
+                        />
+                        <span>
                           Поставьте галочку <strong>согласия на обработку данных</strong> и нажмите
                           «Отправить заявку» — статус сразу появится ниже.
                         </span>
@@ -882,6 +1035,18 @@ export default function App() {
               loading={adminsLoading}
               onAddAdmin={handleAddAdmin}
               onRemoveAdmin={handleRemoveAdmin}
+            />
+          )}
+
+          {activeSection === 'participants' && isDirector && (
+            <ParticipantsView
+              requests={allDirectorRequests}
+              admins={allDirectorAdmins}
+              blockedUsers={blockedUsers}
+              registeredUsers={registeredUsers}
+              schools={schools}
+              onBlock={handleBlockUser}
+              onUnblock={handleUnblockUser}
             />
           )}
         </main>

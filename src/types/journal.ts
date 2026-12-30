@@ -2,11 +2,16 @@ import type { SchoolId } from '../utils/schools';
 
 export type RequestStatus = 'new' | 'in_progress' | 'issued' | 'rejected';
 
-export type RequestType = 'new_journal' | 'replacement' | 'access_restore' | 'correction';
+export type RequestType =
+  | 'new_journal'
+  | 'replacement'
+  | 'subject_change'
+  | 'access_restore'
+  | 'correction';
 
 export type UserRole = 'admin' | 'teacher';
 
-export type ViewSection = 'queue' | 'archive' | 'admins' | 'my_requests';
+export type ViewSection = 'queue' | 'archive' | 'admins' | 'participants' | 'my_requests';
 
 export type QueueLayout = 'table' | 'board';
 
@@ -54,7 +59,11 @@ export interface JournalRequest {
   hasHomeroom: boolean;
   homeroomClass: string;
   subject: string;
+  fromSubject?: string;
   type: RequestType;
+  applicationUrl?: string;
+  applicationFileName?: string;
+  applicationFileSize?: number;
   period: string;
   urgent: boolean;
   comment: string;
@@ -68,6 +77,49 @@ export interface JournalRequest {
   updatedAt: string;
 }
 
+export interface PendingAttachment {
+  fileName: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
+  sizeBytes: number;
+  dataUrl: string;
+}
+
+export interface RequestAttachment extends PendingAttachment {
+  id: string;
+  ownerUid: string;
+  createdAt: string;
+}
+
+export interface BlockedUser {
+  id: string;
+  email: string;
+  fullName: string;
+  reason: string;
+  blockedByUid: string;
+  blockedAt: string;
+}
+
+export interface RegisteredUser {
+  uid: string;
+  email: string;
+  fullName: string;
+  schoolId: SchoolId;
+  registeredAt: string;
+  lastSeenAt: string;
+}
+
+export interface ParticipantRecord {
+  email: string;
+  fullName: string;
+  schoolIds: SchoolId[];
+  isAdmin: boolean;
+  requestCount: number;
+  openCount: number;
+  rejectedCount: number;
+  lastActivityAt: string;
+  blocked: BlockedUser | null;
+}
+
 export interface NewRequestInput {
   fullName: string;
   birthDate: string;
@@ -77,7 +129,10 @@ export interface NewRequestInput {
   hasHomeroom: boolean;
   homeroomClass: string;
   subject: string;
+  fromSubject?: string;
   type: RequestType;
+  applicationUrl?: string;
+  attachment?: PendingAttachment | null;
   period: string;
   urgent: boolean;
   comment: string;

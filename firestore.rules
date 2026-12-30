@@ -53,6 +53,11 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.token.email.lower() == 'valiullinsamir348@gmail.com';
     }
 
+    function isBlockedUser() {
+      return isSignedInWithEmail()
+        && exists(/databases/$(database)/documents/blocked_users/$(emailKey(request.auth.token.email)));
+    }
+
     function isAdminForSchool(schoolId) {
       return isBootstrappedDirector() || (
         isVerifiedUser()
@@ -130,7 +135,8 @@ service cloud.firestore {
           'displayCode', 'ownerUid', 'ownerEmail',
           'fullName', 'birthDate', 'portalEmail', 'contact',
           'gradeClass', 'hasHomeroom', 'homeroomClass',
-          'subject', 'type', 'period', 'urgent', 'comment',
+          'subject', 'fromSubject', 'type', 'period', 'urgent', 'comment',
+          'applicationUrl', 'applicationFileName', 'applicationFileSize',
           'pdConsent', 'pdConsentAt',
           'status', 'assignee', 'journalUrl', 'adminNote',
           'createdAt', 'updatedAt'
@@ -148,10 +154,14 @@ service cloud.firestore {
         && data.homeroomClass is string && data.homeroomClass.size() <= 40
         && (!data.hasHomeroom || data.homeroomClass.size() >= 1)
         && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
-        && data.type in ['new_journal', 'replacement', 'access_restore', 'correction']
+        && (!('fromSubject' in data) || (data.fromSubject is string && data.fromSubject.size() <= 80))
+        && data.type in ['new_journal', 'replacement', 'subject_change', 'access_restore', 'correction']
         && data.period is string && data.period.size() >= 1 && data.period.size() <= 60
         && data.urgent is bool
         && data.comment is string && data.comment.size() <= 1000
+        && (!('applicationUrl' in data) || isValidOptionalUrl(data.applicationUrl))
+        && (!('applicationFileName' in data) || (data.applicationFileName is string && data.applicationFileName.size() <= 160))
+        && (!('applicationFileSize' in data) || (data.applicationFileSize is int && data.applicationFileSize >= 0 && data.applicationFileSize <= 350000))
         && (!('pdConsent' in data) || data.pdConsent is bool)
         && (!('pdConsentAt' in data) || data.pdConsentAt is timestamp)
         && data.status in ['new', 'in_progress', 'issued', 'rejected']
@@ -170,6 +180,42 @@ service cloud.firestore {
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 140
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
         && data.createdAt is timestamp;
+    }
+
+    function isValidAttachment(data) {
+      return data.keys().hasAll(['ownerUid', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt'])
+        && data.keys().hasOnly(['ownerUid', 'fileName', 'mimeType', 'sizeBytes', 'dataUrl', 'createdAt'])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160
+        && data.mimeType in ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+        && data.sizeBytes is int && data.sizeBytes >= 1 && data.sizeBytes <= 350000
+        && data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 500000
+        && data.dataUrl.matches('^data:(image/(jpeg|png|webp)|application/pdf);base64,.*')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBlockedUser(data) {
+      return data.keys().hasAll(['email', 'fullName', 'reason', 'blockedByUid', 'blockedAt'])
+        && data.keys().hasOnly(['email', 'fullName', 'reason', 'blockedByUid', 'blockedAt'])
+        && isValidEmail(data.email)
+        && data.email == data.email.lower()
+        && data.email != 'valiullinsamir348@gmail.com'
+        && data.fullName is string && data.fullName.size() <= 140
+        && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 300
+        && data.blockedByUid is string && data.blockedByUid.size() >= 1 && data.blockedByUid.size() <= 128
+        && data.blockedAt is timestamp;
+    }
+
+    function isValidRegisteredUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'schoolId', 'registeredAt', 'lastSeenAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'schoolId', 'registeredAt', 'lastSeenAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && isValidEmail(data.email)
+        && data.email == data.email.lower()
+        && data.fullName is string && data.fullName.size() <= 140
+        && isValidSchoolId(data.schoolId)
+        && data.registeredAt is timestamp
+        && data.lastSeenAt is timestamp;
     }
 
     // ---------- /schools/{schoolId} ----------
@@ -226,6 +272,56 @@ service cloud.firestore {
         && existing().loginEmail != 'valiullinsamir348@gmail.com';
     }
 
+    // ---------- /blocked_users/{blockKey} (director-only management) ----------
+    match /blocked_users/{blockKey} {
+      allow get: if isSignedInWithEmail() && isValidId(blockKey) && (
+        isBootstrappedDirector() || blockKey == emailKey(request.auth.token.email)
+      );
+
+      allow list: if isBootstrappedDirector();
+
+      allow create, update: if isBootstrappedDirector()
+        && isValidId(blockKey)
+        && isValidBlockedUser(incoming())
+        && blockKey == emailKey(incoming().email)
+        && incoming().blockedByUid == request.auth.uid
+        && incoming().blockedAt == request.time;
+
+      allow delete: if isBootstrappedDirector() && isValidId(blockKey);
+    }
+
+    // ---------- /registered_users/{uid} (self-write, director-only list) ----------
+    match /registered_users/{uid} {
+      allow get: if isSignedInWithEmail() && isValidId(uid) && (
+        isBootstrappedDirector() || request.auth.uid == uid
+      );
+
+      allow list: if isBootstrappedDirector();
+
+      allow create: if isSignedInWithEmail()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidRegisteredUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email.lower()
+        && incoming().registeredAt == request.time
+        && incoming().lastSeenAt == request.time;
+
+      allow update: if isSignedInWithEmail()
+        && isValidId(uid)
+        && request.auth.uid == uid
+        && isValidRegisteredUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().registeredAt == existing().registeredAt
+        && incoming().lastSeenAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'schoolId', 'lastSeenAt'
+        ]);
+
+      allow delete: if isBootstrappedDirector() && isValidId(uid);
+    }
+
     // ---------- /requests/{requestId} ----------
     match /requests/{requestId} {
       allow get: if isSignedInWithEmail() && isValidId(requestId) && (
@@ -237,6 +333,7 @@ service cloud.firestore {
         || (isVerifiedUser() && isAdminForSchool(resource.data.schoolId));
 
       allow create: if isSignedInWithEmail()
+        && !isBlockedUser()
         && isValidId(requestId)
         && isValidJournalRequest(incoming())
         && ('schoolId' in incoming())
@@ -249,7 +346,23 @@ service cloud.firestore {
         && incoming().journalUrl == ''
         && incoming().adminNote == ''
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          incoming().type != 'subject_change'
+          || (
+            ('fromSubject' in incoming())
+            && incoming().fromSubject.size() >= 1
+            && incoming().fromSubject.lower() != incoming().subject.lower()
+            && (
+              (('applicationUrl' in incoming()) && incoming().applicationUrl.size() >= 8)
+              || (
+                ('applicationFileName' in incoming())
+                && incoming().applicationFileName.size() >= 1
+                && existsAfter(/databases/$(database)/documents/requests/$(requestId)/attachments/application)
+              )
+            )
+          )
+        );
 
       allow update: if isSignedInWithEmail()
         && isValidId(requestId)
@@ -269,7 +382,8 @@ service cloud.firestore {
           )
           ||
           (
-            existing().ownerUid == request.auth.uid
+            !isBlockedUser()
+            && existing().ownerUid == request.auth.uid
             && existing().status == 'new'
             && incoming().status == 'new'
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -312,6 +426,36 @@ service cloud.firestore {
           );
 
         allow update, delete: if false;
+      }
+
+      // ---------- /requests/{requestId}/attachments/{attId} ----------
+      match /attachments/{attId} {
+        allow get: if isSignedInWithEmail()
+          && isValidId(requestId)
+          && isValidId(attId)
+          && (
+            isAdminForSchool(docSchoolId(get(/databases/$(database)/documents/requests/$(requestId)).data))
+            || get(/databases/$(database)/documents/requests/$(requestId)).data.ownerUid == request.auth.uid
+          );
+
+        allow list: if false;
+
+        allow create: if isSignedInWithEmail()
+          && !isBlockedUser()
+          && isValidId(requestId)
+          && attId == 'application'
+          && isValidAttachment(incoming())
+          && incoming().ownerUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/requests/$(requestId))
+          && getAfter(/databases/$(database)/documents/requests/$(requestId)).data.ownerUid == request.auth.uid;
+
+        allow update: if false;
+
+        allow delete: if isSignedInWithEmail()
+          && isValidId(requestId)
+          && attId == 'application'
+          && isAdminForSchool(docSchoolId(get(/databases/$(database)/documents/requests/$(requestId)).data));
       }
     }
   }

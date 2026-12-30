@@ -7,6 +7,7 @@ import {
   computeSchoolOverview,
   exportRequestsToCsv,
   formatBirthDate,
+  formatRequestSubject,
   formatShortDate,
 } from '../utils/journalLogic';
 import { SCHOOL_IDS, type SchoolId, type SchoolProfile } from '../utils/schools';
@@ -360,7 +361,9 @@ export function ArchiveView({
                       <div className="text-[13px] font-semibold text-[#141923]">
                         Класс: {req.gradeClass}
                       </div>
-                      <div className="text-[13px] text-[#3D4655]">Предмет: {req.subject}</div>
+                      <div className="text-[13px] text-[#3D4655]">
+                        Предмет: {formatRequestSubject(req)}
+                      </div>
                       <div className="text-[12px] text-[#6B7280]">Период: {req.period}</div>
                       <div className="text-[12px] text-[#6B7280]">
                         Кл. рук.: {req.hasHomeroom && req.homeroomClass ? req.homeroomClass : 'Нет'}

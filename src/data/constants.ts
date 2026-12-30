@@ -12,9 +12,17 @@ export const STATUS_ORDER: RequestStatus[] = ['new', 'in_progress', 'issued', 'r
 export const REQUEST_TYPE_LABELS: Record<RequestType, string> = {
   new_journal: 'Новый журнал',
   replacement: 'Замена журнала',
+  subject_change: 'Замена предмета в журнале',
   access_restore: 'Восстановление доступа',
   correction: 'Исправление данных',
 };
+
+export const BLOCK_REASON_PRESETS: string[] = [
+  'Спам заявками',
+  'В чёрном списке школы',
+  'Некорректные данные / нарушение правил',
+  'Аккаунт больше не относится к школе',
+];
 
 // Reference autocomplete suggestions only — no fabricated users, admins, or requests.
 export const CLASS_SUGGESTIONS: string[] = [

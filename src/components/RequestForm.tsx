@@ -1,5 +1,13 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, ShieldCheck } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  FileText,
+  Paperclip,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import {
   CLASS_SUGGESTIONS,
   PERIOD_SUGGESTIONS,
@@ -7,7 +15,13 @@ import {
   STATUS_LABELS,
   SUBJECT_SUGGESTIONS,
 } from '../data/constants';
-import type { JournalRequest, NewRequestInput, RequestType } from '../types/journal';
+import type {
+  JournalRequest,
+  NewRequestInput,
+  PendingAttachment,
+  RequestType,
+} from '../types/journal';
+import { formatFileSize, prepareApplicationAttachment } from '../utils/fileAttachment';
 import {
   findPotentialDuplicates,
   validateNewRequest,
@@ -49,7 +63,13 @@ export function RequestForm({
   const [hasHomeroom, setHasHomeroom] = useState(false);
   const [homeroomClass, setHomeroomClass] = useState('');
   const [subject, setSubject] = useState('');
+  const [fromSubject, setFromSubject] = useState('');
   const [type, setType] = useState<RequestType>('new_journal');
+  const [applicationUrl, setApplicationUrl] = useState('');
+  const [attachment, setAttachment] = useState<PendingAttachment | null>(null);
+  const [fileBusy, setFileBusy] = useState(false);
+  const [fileError, setFileError] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [period, setPeriod] = useState('');
   const [urgent, setUrgent] = useState(false);
   const [comment, setComment] = useState('');
@@ -69,6 +89,28 @@ export function RequestForm({
     [existingRequests, gradeClass, subject, period],
   );
 
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFileError('');
+    setErrors((p) => ({ ...p, application: undefined }));
+    setFileBusy(true);
+    try {
+      const prepared = await prepareApplicationAttachment(file);
+      setAttachment(prepared);
+    } catch (err) {
+      setAttachment(null);
+      setFileError(
+        err instanceof Error ? err.message : 'Не удалось прикрепить файл заявления.',
+      );
+    } finally {
+      setFileBusy(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const input: NewRequestInput = {
@@ -80,7 +122,10 @@ export function RequestForm({
       hasHomeroom,
       homeroomClass: hasHomeroom ? homeroomClass.trim() : '',
       subject: subject.trim(),
+      fromSubject: type === 'subject_change' ? fromSubject.trim() : undefined,
       type,
+      applicationUrl: type === 'subject_change' ? applicationUrl.trim() : undefined,
+      attachment: type === 'subject_change' ? attachment : null,
       period: period.trim(),
       urgent,
       comment: comment.trim(),
@@ -94,6 +139,7 @@ export function RequestForm({
     }
 
     setErrors({});
+    setFileError('');
     setSubmitError('');
     setSubmittedNotice(false);
     setSubmitting(true);
@@ -103,6 +149,9 @@ export function RequestForm({
       setHasHomeroom(false);
       setHomeroomClass('');
       setSubject('');
+      setFromSubject('');
+      setApplicationUrl('');
+      setAttachment(null);
       setPeriod('');
       setComment('');
       setUrgent(false);
@@ -111,7 +160,7 @@ export function RequestForm({
       onSuccess?.();
     } catch {
       setSubmitError(
-        'Не удалось отправить заявку. Проверьте заполненные поля, согласие на обработку данных и попробуйте ещё раз.',
+        'Не удалось отправить заявку. Проверьте заполненные поля, согласие на обработку данных или обратитесь к директору.',
       );
     } finally {
       setSubmitting(false);
@@ -263,7 +312,7 @@ export function RequestForm({
             htmlFor={`${idPrefix}-subject`}
             className="block text-[13px] font-medium text-[#141923] mb-1"
           >
-            Предмет *
+            {type === 'subject_change' ? 'Новый предмет (на какой заменяем) *' : 'Предмет *'}
           </label>
           <input
             id={`${idPrefix}-subject`}
@@ -272,10 +321,12 @@ export function RequestForm({
             value={subject}
             onChange={(e) => {
               setSubject(e.target.value);
-              setErrors((p) => ({ ...p, subject: undefined }));
+              setErrors((p) => ({ ...p, subject: undefined, fromSubject: undefined }));
               setSubmittedNotice(false);
             }}
-            placeholder="Выберите или введите предмет"
+            placeholder={
+              type === 'subject_change' ? 'Например: Математика' : 'Выберите или введите предмет'
+            }
             className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-2 text-[14px] text-[#141923] placeholder:text-[#8A93A2] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
           />
           <datalist id={`${idPrefix}-subject-suggestions`}>
@@ -343,7 +394,12 @@ export function RequestForm({
             <select
               id={`${idPrefix}-type`}
               value={type}
-              onChange={(e) => setType(e.target.value as RequestType)}
+              onChange={(e) => {
+                const nextType = e.target.value as RequestType;
+                setType(nextType);
+                setErrors((p) => ({ ...p, fromSubject: undefined, application: undefined }));
+                setFileError('');
+              }}
               className="w-full appearance-none rounded-md border border-[#D8DCE5] bg-white pl-3 pr-9 py-2 text-[14px] text-[#141923] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
             >
               {(Object.keys(REQUEST_TYPE_LABELS) as RequestType[]).map((key) => (
@@ -387,6 +443,119 @@ export function RequestForm({
           {errors.period && <p className="mt-1 text-[12px] text-[#B91C1C]">{errors.period}</p>}
         </div>
       </div>
+
+      {type === 'subject_change' && (
+        <div className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/65 p-4 space-y-3.5">
+          <div className="space-y-0.5">
+            <p className="text-[13px] font-semibold text-[#1E3A8A]">
+              Замена предмета в журнале
+            </p>
+            <p className="text-[12px] text-[#3B5288]">
+              Укажите, какой предмет заменяется (например, Русский язык → Математика), и обязательно
+              прикрепите заявление учителя на замену.
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor={`${idPrefix}-from-subject`}
+              className="block text-[13px] font-medium text-[#141923] mb-1"
+            >
+              Какой предмет заменяем *
+            </label>
+            <input
+              id={`${idPrefix}-from-subject`}
+              list={`${idPrefix}-subject-suggestions`}
+              type="text"
+              value={fromSubject}
+              onChange={(e) => {
+                setFromSubject(e.target.value);
+                setErrors((p) => ({ ...p, fromSubject: undefined }));
+                setSubmittedNotice(false);
+              }}
+              placeholder="Например: Русский язык"
+              className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-2 text-[14px] text-[#141923] placeholder:text-[#8A93A2] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
+            />
+            {errors.fromSubject && (
+              <p className="mt-1 text-[12px] text-[#B91C1C]">{errors.fromSubject}</p>
+            )}
+          </div>
+
+          <div className="space-y-2.5">
+            <span className="block text-[13px] font-medium text-[#141923]">
+              Заявление учителя на замену *
+            </span>
+            <input
+              ref={fileInputRef}
+              id={`${idPrefix}-application-file`}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              onChange={(e) => void handleFileChange(e)}
+              className="sr-only"
+            />
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label
+                htmlFor={`${idPrefix}-application-file`}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#93C5FD] bg-white px-3.5 py-2 text-[13px] font-medium text-[#1D4ED8] hover:bg-[#DBEAFE]/50 transition-colors"
+              >
+                <Paperclip className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {fileBusy ? 'Обработка файла...' : 'Прикрепить фото или PDF'}
+              </label>
+              {attachment && (
+                <div className="inline-flex items-center gap-2 rounded-md border border-[#BBF7D0] bg-[#F0FDF4] px-3 py-1.5 text-[12px] text-[#166534]">
+                  <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="max-w-[200px] truncate font-medium">{attachment.fileName}</span>
+                  <span className="font-mono text-[#15803D]">
+                    {formatFileSize(attachment.sizeBytes)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAttachment(null)}
+                    aria-label="Убрать прикреплённый файл"
+                    className="rounded p-0.5 text-[#166534] hover:bg-[#DCFCE7]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+            <p className="text-[11px] text-[#5B6472]">
+              Фото с телефона (JPG, PNG, WebP) сожмутся автоматически; PDF — до 340 КБ.
+            </p>
+            {fileError && (
+              <p role="alert" className="text-[12px] font-medium text-[#B91C1C]">
+                {fileError}
+              </p>
+            )}
+
+            <div>
+              <label
+                htmlFor={`${idPrefix}-application-url`}
+                className="block text-[12px] font-medium text-[#5B6472] mb-1"
+              >
+                Или ссылка на заявление (Google Диск / Яндекс.Диск, если файл большой)
+              </label>
+              <input
+                id={`${idPrefix}-application-url`}
+                type="url"
+                value={applicationUrl}
+                onChange={(e) => {
+                  setApplicationUrl(e.target.value);
+                  setErrors((p) => ({ ...p, application: undefined }));
+                }}
+                placeholder="https://disk.yandex.ru/..."
+                className="w-full rounded-md border border-[#D8DCE5] bg-white px-3 py-2 text-[13px] text-[#141923] placeholder:text-[#8A93A2] focus:border-[#1D4ED8] focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/15"
+              />
+            </div>
+
+            {errors.application && (
+              <p role="alert" className="text-[12px] font-medium text-[#B91C1C]">
+                {errors.application}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {duplicates.length > 0 && (
         <div

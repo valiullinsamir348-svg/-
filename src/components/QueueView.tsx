@@ -7,6 +7,7 @@ import {
   Columns3,
   Copy,
   ExternalLink,
+  FileText,
   List,
   Plus,
   Search,
@@ -22,6 +23,7 @@ import type {
 import {
   formatBirthDate,
   formatJournalCreationData,
+  formatRequestSubject,
   formatShortDate,
   normalizeVkUrl,
 } from '../utils/journalLogic';
@@ -417,7 +419,7 @@ export function QueueView({
                   <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3">
                     <div className="min-w-0">
                       <h2 className="text-[17px] font-semibold text-[#141923]">
-                        {req.gradeClass} · {req.subject}
+                        {req.gradeClass} · {formatRequestSubject(req)}
                       </h2>
                       <p className="mt-0.5 text-[13px] text-[#5B6472]">
                         {req.fullName} · {req.period}
@@ -541,8 +543,12 @@ export function QueueView({
                       <dd className="mt-0.5 font-semibold text-[#141923]">{req.gradeClass}</dd>
                     </div>
                     <div>
-                      <dt className="text-[12px] text-[#6B7280]">Предмет</dt>
-                      <dd className="mt-0.5 font-semibold text-[#141923]">{req.subject}</dd>
+                      <dt className="text-[12px] text-[#6B7280]">
+                        {req.type === 'subject_change' ? 'Замена предмета' : 'Предмет'}
+                      </dt>
+                      <dd className="mt-0.5 font-semibold text-[#141923]">
+                        {formatRequestSubject(req)}
+                      </dd>
                     </div>
                     <div>
                       <dt className="text-[12px] text-[#6B7280]">Классное руководство</dt>
@@ -620,6 +626,33 @@ export function QueueView({
                       </dd>
                     </div>
                   </dl>
+
+                  {(req.applicationFileName || req.applicationUrl) && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-md bg-[#EFF6FF] border border-[#BFDBFE] px-3.5 py-2.5 text-[13px] text-[#1E3A8A]">
+                      <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="font-medium">Заявление на замену:</span>
+                      {req.applicationFileName && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenRequest(req)}
+                          className="font-semibold text-[#1D4ED8] hover:underline break-all text-left"
+                        >
+                          {req.applicationFileName} (открыть)
+                        </button>
+                      )}
+                      {req.applicationUrl && (
+                        <a
+                          href={req.applicationUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-[#1D4ED8] hover:underline break-all"
+                        >
+                          Ссылка на заявление
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        </a>
+                      )}
+                    </div>
+                  )}
 
                   <div className="rounded-md bg-[#F6F7F9] px-3.5 py-2.5 text-[13px] text-[#3D4655]">
                     <span className="font-medium text-[#141923]">Комментарий учителя: </span>
@@ -702,7 +735,7 @@ export function QueueView({
 
                           <div>
                             <h3 className="text-[14px] font-semibold text-[#141923]">
-                              {req.gradeClass} · {req.subject}
+                              {req.gradeClass} · {formatRequestSubject(req)}
                             </h3>
                             <p className="text-[12px] text-[#6B7280]">
                               {REQUEST_TYPE_LABELS[req.type]}

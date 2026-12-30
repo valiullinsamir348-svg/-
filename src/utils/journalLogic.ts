@@ -1,13 +1,10 @@
 import { REQUEST_TYPE_LABELS, STATUS_LABELS } from '../data/constants';
 import type {
   AdminMember,
-  BlockedUser,
   JournalRequest,
   NewAdminInput,
   NewRequestInput,
-  ParticipantRecord,
   PortalStats,
-  RegisteredUser,
   RequestFilters,
   RequestStatus,
 } from '../types/journal';
@@ -339,101 +336,6 @@ export function formatRequestSubject(req: Pick<JournalRequest, 'type' | 'fromSub
     return `${req.fromSubject.trim()} → ${req.subject}`;
   }
   return req.subject;
-}
-
-export function buildParticipantsRegistry(
-  requests: JournalRequest[],
-  admins: AdminMember[],
-  blockedUsers: BlockedUser[],
-  registeredUsers: RegisteredUser[] = [],
-): ParticipantRecord[] {
-  const map = new Map<string, ParticipantRecord>();
-  const blockedMap = new Map<string, BlockedUser>();
-  for (const entry of blockedUsers) {
-    blockedMap.set(entry.email.trim().toLowerCase(), entry);
-  }
-
-  const getOrCreate = (emailRaw: string, fullName: string): ParticipantRecord | null => {
-    const email = emailRaw.trim().toLowerCase();
-    if (!email) return null;
-    const existing = map.get(email);
-    if (existing) {
-      if (!existing.fullName && fullName.trim()) {
-        existing.fullName = fullName.trim();
-      }
-      return existing;
-    }
-    const created: ParticipantRecord = {
-      email,
-      fullName: fullName.trim(),
-      schoolIds: [],
-      isAdmin: false,
-      requestCount: 0,
-      openCount: 0,
-      rejectedCount: 0,
-      lastActivityAt: '',
-      blocked: blockedMap.get(email) ?? null,
-    };
-    map.set(email, created);
-    return created;
-  };
-
-  const addSchool = (rec: ParticipantRecord, schoolId: SchoolId) => {
-    if (!rec.schoolIds.includes(schoolId)) {
-      rec.schoolIds.push(schoolId);
-    }
-  };
-
-  const bumpActivity = (rec: ParticipantRecord, iso: string) => {
-    if (iso && iso > rec.lastActivityAt) {
-      rec.lastActivityAt = iso;
-    }
-  };
-
-  for (const req of requests) {
-    const rec = getOrCreate(req.ownerEmail, req.fullName);
-    if (!rec) continue;
-    rec.fullName = req.fullName.trim() || rec.fullName;
-    addSchool(rec, normalizeSchoolId(req.schoolId));
-    rec.requestCount += 1;
-    if (req.status === 'new' || req.status === 'in_progress') rec.openCount += 1;
-    if (req.status === 'rejected') rec.rejectedCount += 1;
-    bumpActivity(rec, req.updatedAt || req.createdAt);
-  }
-
-  for (const admin of admins) {
-    const rec = getOrCreate(admin.loginEmail, admin.fullName);
-    if (!rec) continue;
-    if (!rec.fullName && admin.fullName.trim()) {
-      rec.fullName = admin.fullName.trim();
-    }
-    rec.isAdmin = true;
-    addSchool(rec, normalizeSchoolId(admin.schoolId));
-    bumpActivity(rec, admin.updatedAt || admin.createdAt);
-  }
-
-  for (const regUser of registeredUsers) {
-    const rec = getOrCreate(regUser.email, regUser.fullName);
-    if (!rec) continue;
-    if (!rec.fullName && regUser.fullName.trim()) {
-      rec.fullName = regUser.fullName.trim();
-    }
-    addSchool(rec, normalizeSchoolId(regUser.schoolId));
-    bumpActivity(rec, regUser.lastSeenAt || regUser.registeredAt);
-  }
-
-  for (const blocked of blockedUsers) {
-    const rec = getOrCreate(blocked.email, blocked.fullName);
-    if (!rec) continue;
-    rec.blocked = blocked;
-    bumpActivity(rec, blocked.blockedAt);
-  }
-
-  return Array.from(map.values()).sort((a, b) => {
-    if (Boolean(a.blocked) !== Boolean(b.blocked)) return a.blocked ? -1 : 1;
-    if (a.requestCount !== b.requestCount) return b.requestCount - a.requestCount;
-    return (b.lastActivityAt || '').localeCompare(a.lastActivityAt || '');
-  });
 }
 
 export function formatChatReply(req: JournalRequest): string {

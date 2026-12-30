@@ -11,7 +11,7 @@ export type RequestType =
 
 export type UserRole = 'admin' | 'teacher';
 
-export type ViewSection = 'queue' | 'archive' | 'admins' | 'participants' | 'my_requests';
+export type ViewSection = 'queue' | 'archive' | 'admins' | 'my_requests';
 
 export type QueueLayout = 'table' | 'board';
 
@@ -88,36 +88,6 @@ export interface RequestAttachment extends PendingAttachment {
   id: string;
   ownerUid: string;
   createdAt: string;
-}
-
-export interface BlockedUser {
-  id: string;
-  email: string;
-  fullName: string;
-  reason: string;
-  blockedByUid: string;
-  blockedAt: string;
-}
-
-export interface RegisteredUser {
-  uid: string;
-  email: string;
-  fullName: string;
-  schoolId: SchoolId;
-  registeredAt: string;
-  lastSeenAt: string;
-}
-
-export interface ParticipantRecord {
-  email: string;
-  fullName: string;
-  schoolIds: SchoolId[];
-  isAdmin: boolean;
-  requestCount: number;
-  openCount: number;
-  rejectedCount: number;
-  lastActivityAt: string;
-  blocked: BlockedUser | null;
 }
 
 export interface NewRequestInput {

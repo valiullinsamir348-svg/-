@@ -53,11 +53,6 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.token.email.lower() == 'valiullinsamir348@gmail.com';
     }
 
-    function isBlockedUser() {
-      return isSignedInWithEmail()
-        && exists(/databases/$(database)/documents/blocked_users/$(emailKey(request.auth.token.email)));
-    }
-
     function isAdminForSchool(schoolId) {
       return isBootstrappedDirector() || (
         isVerifiedUser()
@@ -194,30 +189,6 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    function isValidBlockedUser(data) {
-      return data.keys().hasAll(['email', 'fullName', 'reason', 'blockedByUid', 'blockedAt'])
-        && data.keys().hasOnly(['email', 'fullName', 'reason', 'blockedByUid', 'blockedAt'])
-        && isValidEmail(data.email)
-        && data.email == data.email.lower()
-        && data.email != 'valiullinsamir348@gmail.com'
-        && data.fullName is string && data.fullName.size() <= 140
-        && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 300
-        && data.blockedByUid is string && data.blockedByUid.size() >= 1 && data.blockedByUid.size() <= 128
-        && data.blockedAt is timestamp;
-    }
-
-    function isValidRegisteredUser(data) {
-      return data.keys().hasAll(['uid', 'email', 'fullName', 'schoolId', 'registeredAt', 'lastSeenAt'])
-        && data.keys().hasOnly(['uid', 'email', 'fullName', 'schoolId', 'registeredAt', 'lastSeenAt'])
-        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
-        && isValidEmail(data.email)
-        && data.email == data.email.lower()
-        && data.fullName is string && data.fullName.size() <= 140
-        && isValidSchoolId(data.schoolId)
-        && data.registeredAt is timestamp
-        && data.lastSeenAt is timestamp;
-    }
-
     // ---------- /schools/{schoolId} ----------
     match /schools/{schoolId} {
       allow get: if isSignedIn() && isValidSchoolId(schoolId);
@@ -272,56 +243,6 @@ service cloud.firestore {
         && existing().loginEmail != 'valiullinsamir348@gmail.com';
     }
 
-    // ---------- /blocked_users/{blockKey} (director-only management) ----------
-    match /blocked_users/{blockKey} {
-      allow get: if isSignedInWithEmail() && isValidId(blockKey) && (
-        isBootstrappedDirector() || blockKey == emailKey(request.auth.token.email)
-      );
-
-      allow list: if isBootstrappedDirector();
-
-      allow create, update: if isBootstrappedDirector()
-        && isValidId(blockKey)
-        && isValidBlockedUser(incoming())
-        && blockKey == emailKey(incoming().email)
-        && incoming().blockedByUid == request.auth.uid
-        && incoming().blockedAt == request.time;
-
-      allow delete: if isBootstrappedDirector() && isValidId(blockKey);
-    }
-
-    // ---------- /registered_users/{uid} (self-write, director-only list) ----------
-    match /registered_users/{uid} {
-      allow get: if isSignedInWithEmail() && isValidId(uid) && (
-        isBootstrappedDirector() || request.auth.uid == uid
-      );
-
-      allow list: if isBootstrappedDirector();
-
-      allow create: if isSignedInWithEmail()
-        && isValidId(uid)
-        && request.auth.uid == uid
-        && isValidRegisteredUser(incoming())
-        && incoming().uid == request.auth.uid
-        && incoming().email == request.auth.token.email.lower()
-        && incoming().registeredAt == request.time
-        && incoming().lastSeenAt == request.time;
-
-      allow update: if isSignedInWithEmail()
-        && isValidId(uid)
-        && request.auth.uid == uid
-        && isValidRegisteredUser(incoming())
-        && incoming().uid == existing().uid
-        && incoming().email == existing().email
-        && incoming().registeredAt == existing().registeredAt
-        && incoming().lastSeenAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'fullName', 'schoolId', 'lastSeenAt'
-        ]);
-
-      allow delete: if isBootstrappedDirector() && isValidId(uid);
-    }
-
     // ---------- /requests/{requestId} ----------
     match /requests/{requestId} {
       allow get: if isSignedInWithEmail() && isValidId(requestId) && (
@@ -333,7 +254,6 @@ service cloud.firestore {
         || (isVerifiedUser() && isAdminForSchool(resource.data.schoolId));
 
       allow create: if isSignedInWithEmail()
-        && !isBlockedUser()
         && isValidId(requestId)
         && isValidJournalRequest(incoming())
         && ('schoolId' in incoming())
@@ -382,8 +302,7 @@ service cloud.firestore {
           )
           ||
           (
-            !isBlockedUser()
-            && existing().ownerUid == request.auth.uid
+            existing().ownerUid == request.auth.uid
             && existing().status == 'new'
             && incoming().status == 'new'
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -441,7 +360,6 @@ service cloud.firestore {
         allow list: if false;
 
         allow create: if isSignedInWithEmail()
-          && !isBlockedUser()
           && isValidId(requestId)
           && attId == 'application'
           && isValidAttachment(incoming())

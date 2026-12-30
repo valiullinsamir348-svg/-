@@ -17,13 +17,6 @@ export const REQUEST_TYPE_LABELS: Record<RequestType, string> = {
   correction: 'Исправление данных',
 };
 
-export const BLOCK_REASON_PRESETS: string[] = [
-  'Спам заявками',
-  'В чёрном списке школы',
-  'Некорректные данные / нарушение правил',
-  'Аккаунт больше не относится к школе',
-];
-
 // Reference autocomplete suggestions only — no fabricated users, admins, or requests.
 export const CLASS_SUGGESTIONS: string[] = [
   '1А', '1Б', '2А', '2Б', '3А', '3Б', '4А', '4Б',

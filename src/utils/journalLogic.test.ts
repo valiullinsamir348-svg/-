@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildParticipantsRegistry,
   computeAdminStats,
   computeSchoolOverview,
   computeStats,
@@ -324,84 +323,6 @@ test('validateNewRequest enforces fromSubject and teacher statement for subject_
     }),
     'Русский язык → Математика',
   );
-});
-
-test('buildParticipantsRegistry merges requests, admins, and blocked users cleanly', () => {
-  const registry = buildParticipantsRegistry(
-    TEST_REQUESTS,
-    [
-      {
-        id: 'school2__admin_at_example_dot_test',
-        schoolId: 'school2',
-        fullName: 'Администратор Школы',
-        birthDate: '1985-04-10',
-        portalEmail: 'admin@example.test',
-        loginEmail: 'admin@example.test',
-        position: 'Завуч',
-        addedByUid: 'dir',
-        addedByEmail: 'dir@example.test',
-        createdAt: '2026-12-20T00:00:00.000Z',
-        updatedAt: '2026-12-20T00:00:00.000Z',
-      },
-    ],
-    [
-      {
-        id: 'user1_at_example_dot_test',
-        email: 'user1@example.test',
-        fullName: 'Тестовый Преподаватель Один',
-        reason: 'Спам заявками',
-        blockedByUid: 'dir',
-        blockedAt: '2026-12-29T00:00:00.000Z',
-      },
-      {
-        id: 'spammer_at_example_dot_test',
-        email: 'spammer@example.test',
-        fullName: '',
-        reason: 'В чёрном списке',
-        blockedByUid: 'dir',
-        blockedAt: '2026-12-28T00:00:00.000Z',
-      },
-    ],
-    [
-      {
-        uid: 'uid-new-teacher',
-        email: 'newteacher@example.test',
-        fullName: 'Новый Учитель',
-        schoolId: 'sosh19',
-        registeredAt: '2026-12-30T09:00:00.000Z',
-        lastSeenAt: '2026-12-30T09:00:00.000Z',
-      },
-      {
-        uid: 'uid-user-1',
-        email: 'user1@example.test',
-        fullName: 'Старое Имя',
-        schoolId: 'school2',
-        registeredAt: '2026-12-10T09:00:00.000Z',
-        lastSeenAt: '2026-12-20T09:00:00.000Z',
-      },
-    ],
-  );
-  assert.equal(registry.length, 5);
-  assert.equal(registry[0].email, 'user1@example.test');
-  assert.ok(registry[0].blocked);
-  const u1 = registry.find((p) => p.email === 'user1@example.test');
-  assert.ok(u1);
-  assert.equal(u1.fullName, 'Тестовый Преподаватель Один');
-  assert.deepEqual(u1.schoolIds.sort(), ['school2', 'sosh19']);
-  const u2 = registry.find((p) => p.email === 'user2@example.test');
-  assert.ok(u2);
-  assert.equal(u2.requestCount, 2);
-  assert.deepEqual(u2.schoolIds.sort(), ['school2', 'sosh19']);
-  const admin = registry.find((p) => p.email === 'admin@example.test');
-  assert.ok(admin?.isAdmin);
-  const newTeacher = registry.find((p) => p.email === 'newteacher@example.test');
-  assert.ok(newTeacher);
-  assert.equal(newTeacher.fullName, 'Новый Учитель');
-  assert.equal(newTeacher.requestCount, 0);
-  assert.equal(newTeacher.isAdmin, false);
-  assert.equal(newTeacher.blocked, null);
-  assert.deepEqual(newTeacher.schoolIds, ['sosh19']);
-  assert.equal(newTeacher.lastActivityAt, '2026-12-30T09:00:00.000Z');
 });
 
 test('helpers validate email, birth date, URL, VK ID, and format CSV', () => {

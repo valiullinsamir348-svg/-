@@ -1,4 +1,4 @@
-import { Archive, BookOpen, Inbox, LogOut, Shield, Snowflake, Users, X } from 'lucide-react';
+import { Archive, BookOpen, Inbox, LogOut, Shield, Snowflake, X } from 'lucide-react';
 import type { UserRole, ViewSection } from '../types/journal';
 import type { SchoolId, SchoolProfile } from '../utils/schools';
 import type { ThemeId } from '../utils/theme';
@@ -12,8 +12,6 @@ interface SidebarProps {
   activeSection: ViewSection;
   onSelectSection: (section: ViewSection) => void;
   role: UserRole;
-  isDirector?: boolean;
-  blockedCount?: number;
   userEmail: string;
   userName: string;
   openCount: number;
@@ -34,8 +32,6 @@ export function Sidebar({
   activeSection,
   onSelectSection,
   role,
-  isDirector = false,
-  blockedCount = 0,
   userEmail,
   userName,
   openCount,
@@ -60,16 +56,6 @@ export function Sidebar({
           { id: 'queue', label: 'Заявки', icon: Inbox, count: openCount },
           { id: 'archive', label: 'Архив выдач', icon: Archive },
           { id: 'admins', label: 'Администрация', icon: Shield, count: adminCount },
-          ...(isDirector
-            ? [
-                {
-                  id: 'participants' as ViewSection,
-                  label: 'Реестр участников',
-                  icon: Users,
-                  count: blockedCount > 0 ? blockedCount : undefined,
-                },
-              ]
-            : []),
         ]
       : [{ id: 'my_requests', label: 'Подать заявку', icon: BookOpen, count: openCount }];
 

@@ -9,6 +9,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   where,
   writeBatch,
   type Unsubscribe,
@@ -29,6 +30,7 @@ import type {
   NewAdminInput,
   NewRequestInput,
   OwnRequestEditPatch,
+  RegisteredUser,
   RequestAttachment,
   RequestStatus,
 } from '../types/journal';
@@ -236,6 +238,7 @@ export function subscribeAdmins(
   isDirector: boolean,
   onData: (admins: AdminMember[]) => void,
   onError: (err: unknown) => void,
+  onAllData?: (allAdmins: AdminMember[]) => void,
 ): Unsubscribe {
   const path = 'admins';
   const q = isDirector
@@ -245,11 +248,14 @@ export function subscribeAdmins(
   return onSnapshot(
     q,
     (snapshot) => {
-      const items = snapshot.docs
-        .map((d) => mapAdminDoc(d.id, d.data() as Record<string, unknown>))
-        .filter((a) => a.schoolId === schoolId);
-      items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      onData(items);
+      const allItems = snapshot.docs.map((d) =>
+        mapAdminDoc(d.id, d.data() as Record<string, unknown>),
+      );
+      allItems.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      if (isDirector && onAllData) {
+        onAllData(allItems);
+      }
+      onData(allItems.filter((a) => a.schoolId === schoolId));
     },
     (error) => {
       onError(error);
@@ -292,6 +298,134 @@ export async function removeAdminMember(adminId: string): Promise<void> {
   const path = `admins/${adminId}`;
   try {
     await deleteDoc(doc(db, 'admins', adminId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function mapRegisteredUserDoc(id: string, data: Record<string, unknown>): RegisteredUser {
+  return {
+    uid: String(data.uid ?? id),
+    email: String(data.email ?? ''),
+    displayName: String(data.displayName ?? ''),
+    schoolId: normalizeSchoolId(data.schoolId),
+    emailVerified: Boolean(data.emailVerified),
+    firstSeenAt: toIsoString(data.firstSeenAt),
+    lastSeenAt: toIsoString(data.lastSeenAt),
+    updatedAt: toIsoString(data.updatedAt),
+  };
+}
+
+export async function syncRegisteredUser(
+  currentUser: User,
+  schoolId: SchoolId,
+  displayNameOverride?: string,
+): Promise<void> {
+  const email = (currentUser.email ?? '').trim().toLowerCase();
+  if (!email) return;
+
+  const ref = doc(db, 'registered_users', currentUser.uid);
+  const path = `registered_users/${currentUser.uid}`;
+  const desiredName = (displayNameOverride ?? currentUser.displayName ?? '').trim().slice(0, 140);
+  const verified = currentUser.emailVerified === true;
+
+  try {
+    // Ensure the JWT claim matches emailVerified before writing (required by rules).
+    try {
+      const tokenResult = await currentUser.getIdTokenResult();
+      const claimVerified = tokenResult.claims.email_verified === true;
+      if (claimVerified !== verified) {
+        await currentUser.getIdToken(true);
+      }
+    } catch {
+      // Proceed with current token state.
+    }
+
+    const tokenVerified =
+      (await currentUser.getIdTokenResult().catch(() => null))?.claims.email_verified === true;
+
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        uid: currentUser.uid,
+        email: email.slice(0, 180),
+        displayName: desiredName,
+        schoolId,
+        emailVerified: tokenVerified,
+        firstSeenAt: serverTimestamp(),
+        lastSeenAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    const data = snap.data() as Record<string, unknown>;
+    const existingName = String(data.displayName ?? '');
+    const existingSchool = normalizeSchoolId(data.schoolId);
+    const existingVerified = Boolean(data.emailVerified);
+    const lastSeenMs =
+      data.lastSeenAt instanceof Timestamp
+        ? data.lastSeenAt.toDate().getTime()
+        : 0;
+    const isStale = Date.now() - lastSeenMs > 60 * 60 * 1000;
+
+    if (
+      existingName === desiredName &&
+      existingSchool === schoolId &&
+      existingVerified === tokenVerified &&
+      !isStale
+    ) {
+      return;
+    }
+
+    await updateDoc(ref, {
+      displayName: desiredName,
+      schoolId,
+      emailVerified: tokenVerified,
+      lastSeenAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    // Non-fatal in background sync, but still log structured context.
+    console.warn('Registered user sync skipped:', path, error);
+  }
+}
+
+export function subscribeRegisteredUsers(
+  schoolId: SchoolId,
+  isDirector: boolean,
+  onData: (members: RegisteredUser[]) => void,
+  onError: (err: unknown) => void,
+  onAllData?: (allMembers: RegisteredUser[]) => void,
+): Unsubscribe {
+  const path = 'registered_users';
+  const q = isDirector
+    ? query(collection(db, path), limit(300))
+    : query(collection(db, path), where('schoolId', '==', schoolId), limit(200));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const allMembers = snapshot.docs.map((d) =>
+        mapRegisteredUserDoc(d.id, d.data() as Record<string, unknown>),
+      );
+      allMembers.sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+      if (isDirector && onAllData) {
+        onAllData(allMembers);
+      }
+      onData(allMembers.filter((m) => m.schoolId === schoolId));
+    },
+    (error) => {
+      onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export async function removeRegisteredUser(userId: string): Promise<void> {
+  const path = `registered_users/${userId}`;
+  try {
+    await deleteDoc(doc(db, 'registered_users', userId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

@@ -6,6 +6,7 @@ import type {
   NewRequestInput,
   OwnRequestEditPatch,
   PortalStats,
+  RegisteredUser,
   RequestFilters,
   RequestStatus,
   RequestType,
@@ -576,6 +577,238 @@ export function exportRequestsToCsv(
     req.journalUrl,
     req.adminNote,
     formatShortDate(req.updatedAt),
+  ]);
+
+  return [headers, ...rows]
+    .map((row) => row.map((cell) => escapeCsvCell(cell)).join(';'))
+    .join('\n');
+}
+
+export interface MemberRegistryRow {
+  key: string;
+  uid: string;
+  hasRegistryDoc: boolean;
+  email: string;
+  displayName: string;
+  schoolId: SchoolId;
+  schoolIds: SchoolId[];
+  roleKind: 'director' | 'admin' | 'teacher';
+  roleLabel: string;
+  position: string;
+  emailVerified: boolean | null;
+  requestCount: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  sourceLabel: string;
+}
+
+export function buildMemberRegistry(params: {
+  registeredUsers: RegisteredUser[];
+  admins: AdminMember[];
+  requests: JournalRequest[];
+  directorEmail: string;
+  schoolFilter?: SchoolId | 'all';
+}): MemberRegistryRow[] {
+  const { registeredUsers, admins, requests, directorEmail, schoolFilter = 'all' } = params;
+  const directorNorm = directorEmail.trim().toLowerCase();
+
+  type Acc = {
+    uid: string;
+    hasRegistryDoc: boolean;
+    email: string;
+    displayName: string;
+    primarySchoolId: SchoolId;
+    schoolIds: Set<SchoolId>;
+    isAdmin: boolean;
+    position: string;
+    emailVerified: boolean | null;
+    requestCount: number;
+    firstSeenAt: string;
+    lastSeenAt: string;
+    fromRegistry: boolean;
+    fromAdmins: boolean;
+    fromRequests: boolean;
+  };
+
+  const map = new Map<string, Acc>();
+
+  const ensure = (emailRaw: string, fallbackSchoolId: SchoolId): Acc | null => {
+    const email = emailRaw.trim().toLowerCase();
+    if (!email) return null;
+    let acc = map.get(email);
+    if (!acc) {
+      acc = {
+        uid: '',
+        hasRegistryDoc: false,
+        email,
+        displayName: '',
+        primarySchoolId: fallbackSchoolId,
+        schoolIds: new Set<SchoolId>([fallbackSchoolId]),
+        isAdmin: false,
+        position: '',
+        emailVerified: null,
+        requestCount: 0,
+        firstSeenAt: '',
+        lastSeenAt: '',
+        fromRegistry: false,
+        fromAdmins: false,
+        fromRequests: false,
+      };
+      map.set(email, acc);
+    } else {
+      acc.schoolIds.add(fallbackSchoolId);
+    }
+    return acc;
+  };
+
+  const keepEarlier = (curr: string, next: string) => {
+    if (!next) return curr;
+    if (!curr) return next;
+    return next.localeCompare(curr) < 0 ? next : curr;
+  };
+  const keepLater = (curr: string, next: string) => {
+    if (!next) return curr;
+    if (!curr) return next;
+    return next.localeCompare(curr) > 0 ? next : curr;
+  };
+
+  for (const reg of registeredUsers) {
+    const acc = ensure(reg.email, reg.schoolId);
+    if (!acc) continue;
+    acc.uid = reg.uid;
+    acc.hasRegistryDoc = true;
+    acc.fromRegistry = true;
+    acc.primarySchoolId = reg.schoolId;
+    if (reg.displayName.trim()) {
+      acc.displayName = reg.displayName.trim();
+    }
+    acc.emailVerified = reg.emailVerified;
+    acc.firstSeenAt = keepEarlier(acc.firstSeenAt, reg.firstSeenAt);
+    acc.lastSeenAt = keepLater(acc.lastSeenAt, reg.lastSeenAt);
+  }
+
+  for (const admin of admins) {
+    const acc = ensure(admin.loginEmail, admin.schoolId);
+    if (!acc) continue;
+    acc.fromAdmins = true;
+    acc.isAdmin = true;
+    if (!acc.position && admin.position.trim()) {
+      acc.position = admin.position.trim();
+    }
+    if (!acc.displayName && admin.fullName.trim()) {
+      acc.displayName = admin.fullName.trim();
+    }
+    acc.firstSeenAt = keepEarlier(acc.firstSeenAt, admin.createdAt);
+    acc.lastSeenAt = keepLater(acc.lastSeenAt, admin.updatedAt);
+  }
+
+  for (const req of requests) {
+    const acc = ensure(req.ownerEmail, req.schoolId);
+    if (!acc) continue;
+    acc.fromRequests = true;
+    if (!acc.uid && req.ownerUid) {
+      acc.uid = req.ownerUid;
+    }
+    if (!acc.displayName && req.fullName.trim()) {
+      acc.displayName = req.fullName.trim();
+    }
+    if (schoolFilter === 'all' || req.schoolId === schoolFilter) {
+      acc.requestCount += 1;
+    }
+    acc.firstSeenAt = keepEarlier(acc.firstSeenAt, req.createdAt);
+    acc.lastSeenAt = keepLater(acc.lastSeenAt, req.updatedAt);
+  }
+
+  const rows: MemberRegistryRow[] = [];
+  for (const acc of map.values()) {
+    if (schoolFilter !== 'all' && !acc.schoolIds.has(schoolFilter)) {
+      continue;
+    }
+    const isDir = acc.email === directorNorm;
+    const roleKind: MemberRegistryRow['roleKind'] = isDir
+      ? 'director'
+      : acc.isAdmin
+        ? 'admin'
+        : 'teacher';
+    const roleLabel =
+      roleKind === 'director'
+        ? 'Директор'
+        : roleKind === 'admin'
+          ? 'Администратор'
+          : 'Учитель';
+
+    const sourceLabel = acc.fromRegistry
+      ? 'Входил(а) в портал'
+      : acc.fromAdmins && acc.fromRequests
+        ? 'Админ и заявки'
+        : acc.fromAdmins
+          ? 'Из списка админов'
+          : 'Подавал(а) заявку';
+
+    rows.push({
+      key: acc.email,
+      uid: acc.uid || acc.email,
+      hasRegistryDoc: acc.hasRegistryDoc,
+      email: acc.email,
+      displayName: acc.displayName,
+      schoolId: schoolFilter !== 'all' ? schoolFilter : acc.primarySchoolId,
+      schoolIds: Array.from(acc.schoolIds),
+      roleKind,
+      roleLabel,
+      position: acc.position,
+      emailVerified: acc.emailVerified,
+      requestCount: acc.requestCount,
+      firstSeenAt: acc.firstSeenAt,
+      lastSeenAt: acc.lastSeenAt,
+      sourceLabel,
+    });
+  }
+
+  const roleRank: Record<MemberRegistryRow['roleKind'], number> = {
+    director: 0,
+    admin: 1,
+    teacher: 2,
+  };
+
+  return rows.sort((a, b) => {
+    if (roleRank[a.roleKind] !== roleRank[b.roleKind]) {
+      return roleRank[a.roleKind] - roleRank[b.roleKind];
+    }
+    return (b.lastSeenAt || '').localeCompare(a.lastSeenAt || '') || a.email.localeCompare(b.email);
+  });
+}
+
+export function exportMembersToCsv(
+  members: Array<{
+    member: Pick<
+      RegisteredUser,
+      'displayName' | 'email' | 'firstSeenAt' | 'lastSeenAt'
+    > & { emailVerified: boolean | null };
+    roleLabel: string;
+    schoolLabel: string;
+    requestCount: number;
+  }>,
+): string {
+  const headers = [
+    'Имя',
+    'Почта',
+    'Роль',
+    'Школа',
+    'Почта подтверждена',
+    'Заявок',
+    'Дата регистрации',
+    'Последний вход',
+  ];
+
+  const rows = members.map(({ member, roleLabel, schoolLabel, requestCount }) => [
+    member.displayName || '—',
+    member.email,
+    roleLabel,
+    schoolLabel,
+    member.emailVerified === true ? 'Да' : member.emailVerified === false ? 'Нет' : '—',
+    String(requestCount),
+    member.firstSeenAt ? formatShortDate(member.firstSeenAt) : '—',
+    member.lastSeenAt ? formatShortDate(member.lastSeenAt) : '—',
   ]);
 
   return [headers, ...rows]

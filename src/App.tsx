@@ -13,6 +13,7 @@ import {
 import { AdminsView } from './components/AdminsView';
 import { ArchiveView } from './components/ArchiveView';
 import { AuthGate } from './components/AuthGate';
+import { MembersView } from './components/MembersView';
 import { QueueView } from './components/QueueView';
 import { RequestDrawer } from './components/RequestDrawer';
 import { RequestForm } from './components/RequestForm';
@@ -22,7 +23,7 @@ import { Sidebar } from './components/Sidebar';
 import { UpdatesModal } from './components/UpdatesModal';
 import { WinterGarland, WinterOverlay } from './components/WinterOverlay';
 import { getVisibleChangelog, loadSeenUpdateId, saveSeenUpdateId } from './data/changelog';
-import { auth } from './firebase/client';
+import { auth, DIRECTOR_EMAIL } from './firebase/client';
 import {
   checkIsAdminUser,
   createAdminMember,
@@ -30,10 +31,13 @@ import {
   deleteJournalRequest,
   isDirectorEmail,
   removeAdminMember,
+  removeRegisteredUser,
   saveSchoolProfile,
   subscribeAdmins,
+  subscribeRegisteredUsers,
   subscribeRequests,
   subscribeSchoolProfiles,
+  syncRegisteredUser,
   updateJournalRequest,
   updateOwnJournalRequest,
 } from './firebase/repository';
@@ -44,12 +48,17 @@ import type {
   NewRequestInput,
   OwnRequestEditPatch,
   QueueLayout,
+  RegisteredUser,
   RequestStatus,
   RequestType,
   UserRole,
   ViewSection,
 } from './types/journal';
-import { computeStats, filterAndSortRequests } from './utils/journalLogic';
+import {
+  buildMemberRegistry,
+  computeStats,
+  filterAndSortRequests,
+} from './utils/journalLogic';
 import {
   loadActiveSchoolId,
   loadCachedSchoolProfiles,
@@ -108,7 +117,11 @@ export default function App() {
   const requestFormRef = useRef<HTMLElement | null>(null);
   const myRequestsRef = useRef<HTMLDivElement | null>(null);
   const [admins, setAdmins] = useState<AdminMember[]>([]);
+  const [allDirectorAdmins, setAllDirectorAdmins] = useState<AdminMember[]>([]);
   const [adminsLoading, setAdminsLoading] = useState(true);
+  const [members, setMembers] = useState<RegisteredUser[]>([]);
+  const [allDirectorMembers, setAllDirectorMembers] = useState<RegisteredUser[]>([]);
+  const [membersLoading, setMembersLoading] = useState(true);
   const [dataError, setDataError] = useState('');
   const [roleError, setRoleError] = useState('');
   const [roleCheckTick, setRoleCheckTick] = useState(0);
@@ -167,10 +180,14 @@ export default function App() {
         setRequests([]);
         setAllDirectorRequests([]);
         setAdmins([]);
+        setAllDirectorAdmins([]);
+        setMembers([]);
+        setAllDirectorMembers([]);
         setUpdatesOpen(false);
         setSeenUpdateId(null);
         setRequestsLoading(false);
         setAdminsLoading(false);
+        setMembersLoading(false);
         setActiveSection('my_requests');
         setAuthReady(true);
         return;
@@ -229,6 +246,12 @@ export default function App() {
       ? roleState.role
       : 'teacher';
   const isAdmin = role === 'admin';
+
+  useEffect(() => {
+    if (roleReady && activeSection === 'members' && !isDirector) {
+      setActiveSection(isAdmin ? 'queue' : 'my_requests');
+    }
+  }, [roleReady, activeSection, isDirector, isAdmin]);
 
   useEffect(() => {
     if (!uid) {
@@ -291,10 +314,14 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !uid || !roleReady || !isAdmin) {
       setAdmins([]);
+      setAllDirectorAdmins([]);
       setAdminsLoading(false);
       return;
     }
     setAdminsLoading(true);
+    if (!isDirector) {
+      setAllDirectorAdmins([]);
+    }
     const unsub = subscribeAdmins(
       activeSchoolId,
       isDirector,
@@ -305,9 +332,38 @@ export default function App() {
       () => {
         setAdminsLoading(false);
       },
+      isDirector ? (allList) => setAllDirectorAdmins(allList) : undefined,
     );
     return unsub;
   }, [authReady, uid, activeSchoolId, roleReady, isAdmin, isDirector]);
+
+  useEffect(() => {
+    if (!authReady || !user) return;
+    void syncRegisteredUser(user, activeSchoolId);
+  }, [authReady, user, activeSchoolId, user?.emailVerified, user?.displayName]);
+
+  useEffect(() => {
+    if (!authReady || !uid || !roleReady || !isDirector) {
+      setMembers([]);
+      setAllDirectorMembers([]);
+      setMembersLoading(false);
+      return;
+    }
+    setMembersLoading(true);
+    const unsub = subscribeRegisteredUsers(
+      activeSchoolId,
+      true,
+      (list) => {
+        setMembers(list);
+        setMembersLoading(false);
+      },
+      () => {
+        setMembersLoading(false);
+      },
+      (allList) => setAllDirectorMembers(allList),
+    );
+    return unsub;
+  }, [authReady, uid, activeSchoolId, roleReady, isDirector]);
 
   const showToast = (message: string) => {
     setToast(message);
@@ -367,6 +423,7 @@ export default function App() {
         // Non-blocking if email sending is rate-limited.
       }
       setUser({ ...cred.user, displayName: fullName } as User);
+      void syncRegisteredUser(cred.user, activeSchoolId, fullName);
       showToast('Аккаунт создан. Проверьте почту для подтверждения адреса.');
     } catch (error) {
       setAuthError(mapAuthError(error));
@@ -409,6 +466,7 @@ export default function App() {
       await auth.currentUser.reload();
       await auth.currentUser.getIdToken(true);
       const refreshed = auth.currentUser;
+      void syncRegisteredUser(refreshed, activeSchoolId);
       const isAdminUser = await checkIsAdminUser(refreshed, activeSchoolId);
       setRoleState({ schoolId: activeSchoolId, role: isAdminUser ? 'admin' : 'teacher' });
       if (isAdminUser) setActiveSection('queue');
@@ -434,6 +492,19 @@ export default function App() {
   const openCount = useMemo(
     () => requests.filter((r) => r.status === 'new' || r.status === 'in_progress').length,
     [requests],
+  );
+  const memberRegistryCount = useMemo(
+    () =>
+      isDirector
+        ? buildMemberRegistry({
+            registeredUsers: members,
+            admins,
+            requests,
+            directorEmail: DIRECTOR_EMAIL,
+            schoolFilter: activeSchoolId,
+          }).length
+        : 0,
+    [isDirector, members, admins, requests, activeSchoolId],
   );
 
   const filteredRequests = useMemo(
@@ -575,6 +646,11 @@ export default function App() {
     showToast('Доступ администратора отозван');
   };
 
+  const handleRemoveMember = async (userId: string) => {
+    await removeRegisteredUser(userId);
+    showToast('Запись участника удалена');
+  };
+
   const handleResetFilters = () => {
     setQuery('');
     setStatusFilter('all');
@@ -625,6 +701,10 @@ export default function App() {
       title: 'Архив выдач',
       subtitle: 'Закрытые заявки, выданные ссылки и нагрузка администрации',
     },
+    members: {
+      title: 'Реестр участников',
+      subtitle: 'Все пользователи, которые зарегистрировались или вошли в портал',
+    },
     admins: {
       title: 'Администрация и доступ',
       subtitle: 'Выдача и отзыв прав на обработку заявок и выдачу журналов',
@@ -647,9 +727,11 @@ export default function App() {
         activeSection={activeSection}
         onSelectSection={setActiveSection}
         role={role}
+        isDirector={isDirector}
         userEmail={user.email ?? ''}
         userName={user.displayName ?? ''}
         openCount={openCount}
+        memberCount={memberRegistryCount}
         adminCount={admins.length}
         mobileOpen={mobileMenuOpen}
         theme={theme}
@@ -1004,6 +1086,24 @@ export default function App() {
               schools={schools}
               activeSchoolId={activeSchoolId}
               onChangeSchool={handleChangeSchool}
+            />
+          )}
+
+          {activeSection === 'members' && isDirector && (
+            <MembersView
+              schoolSlug={schoolSlug(activeSchoolId)}
+              members={members}
+              allDirectorMembers={allDirectorMembers}
+              admins={admins}
+              allDirectorAdmins={allDirectorAdmins}
+              requests={requests}
+              allDirectorRequests={allDirectorRequests}
+              schools={schools}
+              activeSchoolId={activeSchoolId}
+              isDirector={isDirector}
+              loading={membersLoading}
+              currentUserUid={user.uid}
+              onDeleteMember={isDirector ? handleRemoveMember : undefined}
             />
           )}
 

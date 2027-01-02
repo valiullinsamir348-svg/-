@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildMemberRegistry,
   computeAdminStats,
   computeSchoolOverview,
   computeStats,
   computeTypeBreakdown,
+  exportMembersToCsv,
   exportRequestsToCsv,
   filterAndSortRequests,
   findPotentialDuplicates,
@@ -448,4 +450,85 @@ test('computeTypeBreakdown, formatWaitingAge, and validateOwnRequestEdit work ac
     true,
   );
   assert.equal(Object.keys(validWithExistingFile).length, 0);
+});
+
+test('exportMembersToCsv exports member registry rows accurately', () => {
+  const csv = exportMembersToCsv([
+    {
+      member: {
+        email: 'teacher1@edu.example.test',
+        displayName: 'Иванова Анна',
+        emailVerified: true,
+        firstSeenAt: '2026-12-30T10:00:00.000Z',
+        lastSeenAt: '2027-01-02T08:00:00.000Z',
+      },
+      roleLabel: 'Учитель',
+      schoolLabel: 'ЧОУ СОШ № 19',
+      requestCount: 3,
+    },
+  ]);
+  assert.match(csv, /"Имя";"Почта";"Роль";"Школа"/);
+  assert.match(csv, /"Иванова Анна"/);
+  assert.match(csv, /"teacher1@edu\.example\.test"/);
+  assert.match(csv, /"Учитель"/);
+  assert.match(csv, /"ЧОУ СОШ № 19"/);
+  assert.match(csv, /"Да";"3"/);
+});
+
+test('buildMemberRegistry merges registered users, admins, and request authors without duplicates', () => {
+  const rows = buildMemberRegistry({
+    directorEmail: 'director@example.test',
+    registeredUsers: [
+      {
+        uid: 'dir-uid',
+        email: 'director@example.test',
+        displayName: 'Директор',
+        schoolId: 'sosh19',
+        emailVerified: true,
+        firstSeenAt: '2026-12-28T10:00:00.000Z',
+        lastSeenAt: '2027-01-02T09:00:00.000Z',
+        updatedAt: '2027-01-02T09:00:00.000Z',
+      },
+    ],
+    admins: [
+      {
+        id: 'sosh19__adm',
+        schoolId: 'sosh19',
+        fullName: 'Завуч Школы',
+        birthDate: '1985-04-12',
+        portalEmail: 'adm@edu.example.test',
+        loginEmail: 'adm@example.test',
+        position: 'Завуч',
+        addedByUid: 'dir-uid',
+        addedByEmail: 'director@example.test',
+        createdAt: '2026-12-29T10:00:00.000Z',
+        updatedAt: '2026-12-29T10:00:00.000Z',
+      },
+    ],
+    requests: TEST_REQUESTS,
+    schoolFilter: 'all',
+  });
+
+  // director + adm + user1 (sosh19) + user2 (sosh19 + school2)
+  assert.equal(rows.length, 4);
+  assert.equal(rows[0].roleKind, 'director');
+  assert.equal(rows[0].hasRegistryDoc, true);
+  assert.equal(rows[1].roleKind, 'admin');
+  assert.equal(rows[1].hasRegistryDoc, false);
+  assert.equal(rows[1].position, 'Завуч');
+  const user2 = rows.find((r) => r.email === 'user2@example.test');
+  assert.ok(user2);
+  assert.equal(user2.requestCount, 2);
+  assert.deepEqual(user2.schoolIds.sort(), ['school2', 'sosh19']);
+
+  const school2Only = buildMemberRegistry({
+    directorEmail: 'director@example.test',
+    registeredUsers: [],
+    admins: [],
+    requests: TEST_REQUESTS,
+    schoolFilter: 'school2',
+  });
+  assert.equal(school2Only.length, 1);
+  assert.equal(school2Only[0].email, 'user2@example.test');
+  assert.equal(school2Only[0].requestCount, 1);
 });

@@ -351,6 +351,64 @@
         }
       },
       "required": ["ownerUid", "fileName", "mimeType", "sizeBytes", "dataUrl", "createdAt"]
+    },
+    "RegisteredUser": {
+      "title": "RegisteredUser",
+      "description": "Automatic registry record for each user who registers or signs in to the school portal.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180,
+          "description": "Normalized lowercase sign-in email."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "User full name or display name."
+        },
+        "schoolId": {
+          "type": "string",
+          "enum": ["sosh19", "school2"],
+          "description": "School workspace the user signed into."
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Whether the user's sign-in email is verified (enforced from auth token)."
+        },
+        "firstSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of first sign-in / registration."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of most recent sign-in."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "schoolId",
+        "emailVerified",
+        "firstSeenAt",
+        "lastSeenAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -373,6 +431,10 @@
     "/requests/{requestId}/attachments/{attId}": {
       "schema": { "$ref": "#/entities/RequestAttachment" },
       "description": "Immutable teacher statement file (keyed as 'application') fetched on demand."
+    },
+    "/registered_users/{userId}": {
+      "schema": { "$ref": "#/entities/RegisteredUser" },
+      "description": "Member registry of users who have registered or signed in, visible only to themselves and administrators."
     }
   }
 }

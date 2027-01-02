@@ -11,7 +11,7 @@ export type RequestType =
 
 export type UserRole = 'admin' | 'teacher';
 
-export type ViewSection = 'queue' | 'archive' | 'admins' | 'my_requests';
+export type ViewSection = 'queue' | 'archive' | 'members' | 'admins' | 'my_requests';
 
 export type QueueLayout = 'table' | 'board';
 
@@ -43,6 +43,17 @@ export interface NewAdminInput {
   portalEmail: string;
   loginEmail: string;
   position: string;
+}
+
+export interface RegisteredUser {
+  uid: string;
+  email: string;
+  displayName: string;
+  schoolId: SchoolId;
+  emailVerified: boolean;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  updatedAt: string;
 }
 
 export interface JournalRequest {
